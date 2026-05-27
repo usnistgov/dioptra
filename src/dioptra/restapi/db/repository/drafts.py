@@ -41,7 +41,7 @@ from dioptra.restapi.db.repository.utils import (
     assert_resource_exists,
     assert_snapshot_exists,
     assert_user_exists,
-    assert_user_in_group,
+    assert_user_in_group_or_group_public,
     get_draft_id,
     get_group_id,
     get_resource_id,
@@ -104,7 +104,9 @@ class DraftsRepository:
             self._session, draft.target_owner, DeletionPolicy.NOT_DELETED
         )
         assert_user_exists(self._session, draft.creator, DeletionPolicy.NOT_DELETED)
-        assert_user_in_group(self._session, draft.creator, draft.target_owner)
+        assert_user_in_group_or_group_public(
+            self._session, draft.creator, draft.target_owner
+        )
 
         self._assert_base_resource_valid(draft, expected_base_resource_type)
 
@@ -150,7 +152,9 @@ class DraftsRepository:
             self._session, draft.target_owner, DeletionPolicy.NOT_DELETED
         )
         assert_user_exists(self._session, draft.creator, DeletionPolicy.NOT_DELETED)
-        assert_user_in_group(self._session, draft.creator, draft.target_owner)
+        assert_user_in_group_or_group_public(
+            self._session, draft.creator, draft.target_owner
+        )
 
         resource_id = draft.payload["resource_id"]
         resource_snapshot_id = draft.payload["resource_snapshot_id"]
