@@ -441,6 +441,8 @@ def get_one_latest_child_snapshot(
     parent_snapshot_fk: typing.Any,
     child_snapshot_fk: typing.Any,
     deletion_policy: DeletionPolicy,
+    *,
+    parent_resource_type: EntityType,
 ) -> ResourceT:
     """
     Get the latest child snapshot scoped to its parent.
@@ -458,6 +460,7 @@ def get_one_latest_child_snapshot(
         child_resource_id: The child resource ID
         parent_class: The ResourceSnapshot subclass representing the parent type
         parent_resource_id: The parent resource ID
+        parent_resource_type: The expected parent entity type
         association_class: The ORM class for the snapshot association table
         parent_snapshot_fk: The association column referencing the parent snapshot
         child_snapshot_fk: The association column referencing the child snapshot
@@ -486,6 +489,7 @@ def get_one_latest_child_snapshot(
             if deletion_policy is DeletionPolicy.NOT_DELETED
             else DeletionPolicy.ANY
         ),
+        resource_type=parent_resource_type,
     )
 
     parent_resource = sao.aliased(m.Resource)
@@ -549,6 +553,8 @@ def get_latest_child_snapshots(
     child_class: typing.Type[ResourceT],
     parent: m.Resource | m.ResourceSnapshot | int,
     deletion_policy: DeletionPolicy,
+    *,
+    parent_resource_type: EntityType,
 ) -> Sequence[ResourceT]:
     """
     Get the children of the given resource as their latest snapshots.  If
@@ -564,6 +570,7 @@ def get_latest_child_snapshots(
             value
         deletion_policy: Whether to look at deleted child resources,
             non-deleted resources, or all resources
+        parent_resource_type: The expected parent entity type
 
     Returns:
         The child snapshots
@@ -577,6 +584,7 @@ def get_latest_child_snapshots(
         session,
         parent,
         deletion_policy=DeletionPolicy.ANY,
+        resource_type=parent_resource_type,
     )
 
     child_resources: Sequence[m.Resource | int]
@@ -760,6 +768,8 @@ def set_resource_children(
     parent: m.Resource | m.ResourceSnapshot | int,
     new_children: Iterable[m.Resource | ResourceT | int],
     child_resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ) -> Sequence[ResourceT]:
     """
     Set the children of the given resource to the given children.  This replaces all
@@ -774,6 +784,7 @@ def set_resource_children(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         new_children: The children to set
+        parent_resource_type: The expected parent entity type
 
     Returns:
         The new children of child_class type, as their latest snapshots
@@ -783,9 +794,12 @@ def set_resource_children(
         EntityDeletedError: if parent or any child is deleted
     """
 
-    assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
-
+    assert_resource_exists(
+        session, parent, DeletionPolicy.NOT_DELETED, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.NOT_DELETED)
+
+    assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
 
     child_snaps = get_latest_snapshots(
         session,
@@ -811,6 +825,8 @@ def append_resource_children(
     child_class: typing.Type[ResourceT],
     parent: m.Resource | m.ResourceSnapshot | int,
     new_children: Iterable[m.Resource | ResourceT | int],
+    *,
+    parent_resource_type: EntityType,
 ) -> Sequence[ResourceT]:
     """
     Add the given children to the given parent.
@@ -822,6 +838,7 @@ def append_resource_children(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         new_children: The children to add
+        parent_resource_type: The expected parent entity type
 
     Returns:
         The complete list of resulting children, as latest snapshots (including
@@ -832,11 +849,21 @@ def append_resource_children(
         EntityDeletedError: if parent or any new child is deleted
     """
 
+    assert_resource_exists(
+        session,
+        parent,
+        DeletionPolicy.NOT_DELETED,
+        resource_type=parent_resource_type,
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.NOT_DELETED)
 
     assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
     existing_child_snaps = get_latest_child_snapshots(
-        session, child_class, parent, DeletionPolicy.ANY
+        session,
+        child_class,
+        parent,
+        DeletionPolicy.ANY,
+        parent_resource_type=parent_resource_type,
     )
 
     new_child_ids = {get_resource_id(new_child) for new_child in new_children}
@@ -867,6 +894,8 @@ def unlink_child(
     parent: m.Resource | m.ResourceSnapshot | int,
     child: m.Resource | m.ResourceSnapshot | int,
     child_resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ):
     """
     "Unlink" the given child from the given parent.  This only severs the
@@ -878,11 +907,15 @@ def unlink_child(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         child: A resource, snapshot, or resource_id integer primary key
-            value
+             value
+        parent_resource_type: The expected parent entity type
 
     Raises:
         EntityDoesNotExistError: if parent or child do not exist
     """
+    assert_resource_exists(
+        session, parent, DeletionPolicy.ANY, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.ANY)
     child = get_one_resource(session, child, DeletionPolicy.ANY)
 
@@ -921,6 +954,8 @@ def unlink_children(
     session: CompatibleSession[S],
     parent: m.Resource | m.ResourceSnapshot | int,
     resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ) -> list[int]:
     """
     "Unlink" children of the given type from the given parent. If type is None,
@@ -931,9 +966,15 @@ def unlink_children(
         session: An SQLAlchemy session
         parent: A resource, snapshot, or resource_id integer primary key
             value
-        child: A resource, snapshot, or resource_id integer primary key
-            value
+        resource_type: The child type to unlink, or NONE for all child types
+        parent_resource_type: The expected parent entity type
+
+    Raises:
+        EntityDoesNotExistError: if the parent does not exist or has the wrong type
     """
+    assert_resource_exists(
+        session, parent, DeletionPolicy.ANY, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.ANY)
 
     resource_ids = {child.resource_id for child in parent.children}
@@ -952,7 +993,9 @@ def unlink_children(
 
 
 def delete_resource(
-    session: CompatibleSession[S], resource: m.Resource | m.ResourceSnapshot | int
+    session: CompatibleSession[S],
+    resource: m.Resource | m.ResourceSnapshot | int,
+    expected_resource_type: EntityType,
 ) -> None:
     """
     Common routine for deleting a resource.  No-op if the resource is already
@@ -963,6 +1006,7 @@ def delete_resource(
         session: An SQLAlchemy session
         resource: A resource, snapshot, or resource_id integer primary key
             value
+        expected_resource_type: The type of resource being deleted
 
     Raises:
         EntityDoesNotExistError: if the resource does not exist
@@ -973,14 +1017,13 @@ def delete_resource(
         - :py:func:`add_resource_lock_types`
     """
 
-    exists_result = resource_exists(session, resource)
+    exists_result = resource_exists(session, resource, expected_resource_type)
 
     if exists_result is ExistenceResult.DOES_NOT_EXIST:
         resource_id = get_resource_id(resource)
-        resource_type = get_resource_type(resource)
-        raise e.EntityDoesNotExistError(resource_type, resource_id=resource_id)
+        raise e.EntityDoesNotExistError(expected_resource_type, resource_id=resource_id)
 
-    elif exists_result is ExistenceResult.EXISTS:
+    if exists_result is ExistenceResult.EXISTS:
         add_resource_lock_types(session, resource, {ResourceLockType.DELETED})
 
     # else: exists_result is DELETED; nothing to do.

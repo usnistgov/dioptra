@@ -327,7 +327,7 @@ class PluginRepository:
         Raises:
             EntityDoesNotExistError: if the plugin does not exist
         """
-        utils.delete_resource(self.session, plugin)
+        utils.delete_resource(self.session, plugin, EntityType.PLUGIN)
 
     def associate_plugin_files(
         self,
@@ -513,6 +513,7 @@ class PluginRepository:
             m.PluginPluginFile.plugin_resource_snapshot_id,
             m.PluginPluginFile.plugin_file_resource_snapshot_id,
             deletion_policy,
+            parent_resource_type=EntityType.PLUGIN,
         )
 
     def get_by_filters_paged_files(
@@ -555,7 +556,10 @@ class PluginRepository:
         )
 
         utils.assert_resource_exists(
-            self.session, plugin_resource_id, utils.DeletionPolicy.ANY
+            self.session,
+            plugin_resource_id,
+            utils.DeletionPolicy.ANY,
+            resource_type=EntityType.PLUGIN,
         )
 
         additional_query_terms = [
@@ -588,7 +592,7 @@ class PluginRepository:
         Raises:
             EntityDoesNotExistError: if the plugin file does not exist
         """
-        utils.delete_resource(self.session, plugin_file)
+        utils.delete_resource(self.session, plugin_file, EntityType.PLUGIN_FILE)
 
     def get_one_plugin_plugin_file(
         self,

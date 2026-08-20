@@ -296,6 +296,7 @@ class EntrypointRepository:
             Queue,
             entrypoint,
             deletion_policy,
+            parent_resource_type=EntityType.ENTRY_POINT,
         )
 
     def create_queues(
@@ -339,7 +340,13 @@ class EntrypointRepository:
             EntityDoesNotExistError: if parent or any new child does not exist
             EntityDeletedError: if parent or any new child is deleted
         """
-        snaps = utils.append_resource_children(self.session, Queue, entrypoint, queues)
+        snaps = utils.append_resource_children(
+            self.session,
+            Queue,
+            entrypoint,
+            queues,
+            parent_resource_type=EntityType.ENTRY_POINT,
+        )
         return [snap for snap in snaps if isinstance(snap, Queue)]
 
     def set_queues(
@@ -369,6 +376,7 @@ class EntrypointRepository:
             entrypoint,
             queues,
             EntityType.QUEUE,
+            parent_resource_type=EntityType.ENTRY_POINT,
         )
 
     def unlink_queue(
@@ -388,7 +396,13 @@ class EntrypointRepository:
         Raises:
             EntityDoesNotExistError: if parent or child do not exist
         """
-        utils.unlink_child(self.session, entrypoint, queue, EntityType.QUEUE)
+        utils.unlink_child(
+            self.session,
+            entrypoint,
+            queue,
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.ENTRY_POINT,
+        )
 
     def unlink_queues(
         self,
@@ -405,7 +419,12 @@ class EntrypointRepository:
         Raises:
             EntityDoesNotExistError: if parent does not exist
         """
-        return utils.unlink_children(self.session, entrypoint, EntityType.QUEUE)
+        return utils.unlink_children(
+            self.session,
+            entrypoint,
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.ENTRY_POINT,
+        )
 
     def get_plugin_files(
         self,
@@ -642,7 +661,7 @@ class EntrypointRepository:
             EntityDoesNotExistError: if the entrypoint does not exist
         """
 
-        utils.delete_resource(self.session, entrypoint)
+        utils.delete_resource(self.session, entrypoint, EntityType.ENTRY_POINT)
 
     def get_by_filters_paged(
         self,
