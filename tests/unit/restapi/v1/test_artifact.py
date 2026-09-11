@@ -460,9 +460,15 @@ def test_artifact_get_by_snapshot_id(
     for artifact in registered_artifacts.values():
         response = dioptra_client.artifacts.snapshots.get_by_id(
             artifact["id"], snapshot_id=artifact["snapshot"]
-        ).json()
-        assert response["id"] == artifact["id"]
-        assert response["snapshot"] == artifact["snapshot"]
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert response.json() == {
+            **artifact,
+            "fileUrl": (
+                f"/api/v1/artifacts/{artifact['id']}/snapshots/"
+                f"{artifact['snapshot']}/contents"
+            ),
+        }
 
 
 def test_artifact_snapshot_search_uses_the_requested_resource(

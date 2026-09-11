@@ -964,11 +964,15 @@ def require_artifact_location(artifact: models.Artifact) -> models.ArtifactLocat
     return location
 
 
-def build_artifact(artifact_dict: ArtifactDict) -> dict[str, Any]:
+def build_artifact(
+    artifact_dict: ArtifactDict, *, snapshot_contents: bool = False
+) -> dict[str, Any]:
     """Build an Artifact response dictionary.
 
     Args:
-        artifact_dict: Artifact snapshot and its draft status.
+        artifact_dict: The selected artifact and its response context.
+        snapshot_contents: Link fileUrl to the selected snapshot's contents rather
+            than the current resource's contents. Defaults to False.
 
     Returns:
         The Artifact response dictionary.
@@ -979,6 +983,9 @@ def build_artifact(artifact_dict: ArtifactDict) -> dict[str, Any]:
     artifact = artifact_dict["artifact"]
     location = require_artifact_location(artifact)
     has_draft = artifact_dict.get("has_draft")
+    contents_route = f"{ARTIFACTS}/{artifact.resource_id}"
+    if snapshot_contents:
+        contents_route += f"/snapshots/{artifact.resource_snapshot_id}"
 
     data = {
         "id": artifact.resource_id,
@@ -998,7 +1005,7 @@ def build_artifact(artifact_dict: ArtifactDict) -> dict[str, Any]:
         "file_size": artifact.file_size,
         "deleted": artifact.resource.is_deleted,
         "task": build_artifact_artifact_task(artifact=artifact),
-        "file_url": build_url(f"{ARTIFACTS}/{artifact.resource_id}/contents"),
+        "file_url": build_url(f"{contents_route}/contents"),
     }
 
     if has_draft is not None:

@@ -333,8 +333,40 @@ class ArtifactRepository:
             EntityDeletedError: if the artifact is deleted, but policy was to
                 find a non-deleted artifact
         """
+        utils.assert_resource_exists(
+            self.session,
+            resource_id,
+            deletion_policy,
+            resource_type=EntityType.ARTIFACT,
+        )
         return utils.get_one_snapshot(
-            self.session, Artifact, resource_id, snapshot_id, deletion_policy
+            self.session,
+            Artifact,
+            resource_id,
+            snapshot_id,
+            deletion_policy,
+            resource_type=EntityType.ARTIFACT,
+        )
+
+    def get_snapshots_paged(
+        self,
+        resource_id: int,
+        filters: list[dict],
+        page_start: int,
+        page_length: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> tuple[Sequence[Artifact], int]:
+        """Get artifact history and its matching count, oldest snapshots first."""
+        return utils.get_snapshots_paged(
+            self.session,
+            Artifact,
+            resource_id,
+            EntityType.ARTIFACT,
+            self.SEARCHABLE_FIELDS,
+            filters,
+            page_start,
+            page_length,
+            deletion_policy,
         )
 
     def get_by_filters_paged(
