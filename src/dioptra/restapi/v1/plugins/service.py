@@ -16,6 +16,7 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform plugin endpoint operations."""
 
+from collections.abc import Sequence
 from itertools import chain
 from typing import Any
 
@@ -36,6 +37,129 @@ from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
+
+
+def _plugin_response_data(
+    uow: UnitOfWork, plugins: Sequence[models.Plugin]
+) -> list[utils.PluginWithFilesDict]:
+    """Assemble each selected plugin snapshot with its pinned files and draft status."""
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        {plugin.resource_id for plugin in plugins}, current_user
+    )
+    return [
+        utils.PluginWithFilesDict(
+            plugin=plugin,
+            plugin_files=plugin.plugin_files,
+            has_draft=plugin.resource_id in resource_ids_with_drafts,
+        )
+        for plugin in plugins
+    ]
+
+
+def _plugin_file_response_data(
+    uow: UnitOfWork, plugin: models.Plugin, files: Sequence[models.PluginFile]
+) -> list[utils.PluginFileDict]:
+    """Assemble file responses with their parent and user-specific draft status."""
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        {file.resource_id for file in files}, current_user
+    )
+    return [
+        utils.PluginFileDict(
+            plugin=plugin,
+            plugin_file=file,
+            has_draft=file.resource_id in resource_ids_with_drafts,
+        )
+        for file in files
+    ]
+
+
+class PluginSnapshotsService(ServiceContextService):
+    """Read plugin history using the current resource response shape."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.PluginWithFilesDict], int]:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get plugin snapshots", resource_id=resource_id)
+        plugins, count = self._uow.plugin_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        return _plugin_response_data(self._uow, plugins), count
+
+
+class PluginSnapshotsIdService(ServiceContextService):
+    """Read a specific plugin snapshot, including deleted resources."""
+
+    def get(
+        self, resource_id: int, snapshot_id: int, **kwargs
+    ) -> utils.PluginWithFilesDict:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get plugin snapshot", resource_id=resource_id, snapshot_id=snapshot_id
+        )
+        plugin = self._uow.plugin_repo.get_one_snapshot(
+            resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        return _plugin_response_data(self._uow, [plugin])[0]
+
+
+class PluginFileSnapshotsService(ServiceContextService):
+    """Read file history scoped to historical membership in the parent plugin."""
+
+    def get(
+        self,
+        parent_resource_id: int,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.PluginFileDict], int]:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get plugin file snapshots",
+            plugin_id=parent_resource_id,
+            resource_id=resource_id,
+        )
+        files, count = self._uow.plugin_repo.get_file_snapshots_paged(
+            parent_resource_id,
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        plugin = self._uow.plugin_repo.get_one(parent_resource_id, DeletionPolicy.ANY)
+        return _plugin_file_response_data(self._uow, plugin, files), count
+
+
+class PluginFileSnapshotsIdService(ServiceContextService):
+    """Read a file snapshot associated with any version of its parent plugin."""
+
+    def get(
+        self, parent_resource_id: int, resource_id: int, snapshot_id: int, **kwargs
+    ) -> utils.PluginFileDict:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get plugin file snapshot",
+            plugin_id=parent_resource_id,
+            resource_id=resource_id,
+            snapshot_id=snapshot_id,
+        )
+        file = self._uow.plugin_repo.get_one_file_snapshot(
+            parent_resource_id, resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        plugin = self._uow.plugin_repo.get_one(parent_resource_id, DeletionPolicy.ANY)
+        return _plugin_file_response_data(self._uow, plugin, [file])[0]
 
 
 class PluginService(ServiceContextService):
@@ -73,6 +197,7 @@ class PluginService(ServiceContextService):
 
         with self._uow(commit):
             self._uow.plugin_repo.create(new_plugin)
+            self._uow.session.flush()
 
         log.debug(
             "Plugin registration successful",
@@ -80,9 +205,7 @@ class PluginService(ServiceContextService):
             name=new_plugin.name,
         )
 
-        return utils.PluginWithFilesDict(
-            plugin=new_plugin, plugin_files=[], has_draft=False
-        )
+        return _plugin_response_data(self._uow, [new_plugin])[0]
 
     def get(
         self,
@@ -134,23 +257,7 @@ class PluginService(ServiceContextService):
             deletion_policy=deletion_policy,
         )
 
-        if total_num_plugins == 0:
-            return [], total_num_plugins
-
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            plugins, current_user
-        )
-
-        plugin_dicts = [
-            utils.PluginWithFilesDict(
-                plugin=plugin,
-                plugin_files=plugin.plugin_files,
-                has_draft=plugin.resource_id in resource_ids_with_drafts,
-            )
-            for plugin in plugins
-        ]
-
-        return plugin_dicts, total_num_plugins
+        return _plugin_response_data(self._uow, plugins), total_num_plugins
 
 
 class PluginIdService(object):
@@ -179,11 +286,7 @@ class PluginIdService(object):
         if plugin is None:
             raise EntityDoesNotExistError(EntityType.PLUGIN, plugin_id=plugin_id)
 
-        has_draft = self._uow.drafts_repo.has_draft_modification(plugin, current_user)
-
-        return utils.PluginWithFilesDict(
-            plugin=plugin, plugin_files=plugin.plugin_files, has_draft=has_draft
-        )
+        return _plugin_response_data(self._uow, [plugin])[0]
 
     def modify(
         self,
@@ -223,6 +326,7 @@ class PluginIdService(object):
         with self._uow(commit):
             self._uow.plugin_repo.create_snapshot(new_plugin)
             self._uow.plugin_repo.associate_plugin_files(new_plugin, plugin_files)
+            self._uow.session.flush()
 
         log.debug(
             "Plugin modification successful",
@@ -231,9 +335,7 @@ class PluginIdService(object):
             description=description,
         )
 
-        return utils.PluginWithFilesDict(
-            plugin=new_plugin, plugin_files=plugin_files, has_draft=False
-        )
+        return _plugin_response_data(self._uow, [new_plugin])[0]
 
     def delete(self, plugin_id: int, commit: bool = True, **kwargs) -> dict[str, Any]:
         """Delete a plugin.
@@ -402,6 +504,8 @@ class PluginIdFileService(ServiceContextService):
         with self._uow(commit):
             self._uow.plugin_repo.create_snapshot(new_plugin)
             self._uow.plugin_repo.create_file(new_plugin_file, plugin_id=plugin_id)
+            # Association lookup needs IDs even when the parent's files are cached.
+            self._uow.session.flush()
 
             new_plugin_files = list(plugin.plugin_files) + [new_plugin_file]
             self._uow.plugin_repo.associate_plugin_files(new_plugin, new_plugin_files)
@@ -414,6 +518,7 @@ class PluginIdFileService(ServiceContextService):
                 new_plugin_file,
                 list(types),
             )
+            self._uow.session.flush()
 
         log.debug(
             "Plugin file registration successful",
@@ -421,9 +526,7 @@ class PluginIdFileService(ServiceContextService):
             filename=new_plugin_file.filename,
         )
 
-        return utils.PluginFileDict(
-            plugin_file=new_plugin_file, plugin=plugin, has_draft=False
-        )
+        return _plugin_file_response_data(self._uow, new_plugin, [new_plugin_file])[0]
 
     def get(
         self,
@@ -492,23 +595,10 @@ class PluginIdFileService(ServiceContextService):
             )
         )
 
-        if total_num_plugin_files == 0:
-            return [], total_num_plugin_files
-
-        plugin_files_dict: dict[int, utils.PluginFileDict] = {
-            plugin_file.resource_id: utils.PluginFileDict(
-                plugin=plugin, plugin_file=plugin_file, has_draft=False
-            )
-            for plugin_file in plugin_files
-        }
-
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            [pf["plugin_file"] for pf in plugin_files_dict.values()], current_user
+        return (
+            _plugin_file_response_data(self._uow, plugin, plugin_files),
+            total_num_plugin_files,
         )
-        for resource_id in resource_ids_with_drafts:
-            plugin_files_dict[resource_id]["has_draft"] = True
-
-        return list(plugin_files_dict.values()), total_num_plugin_files
 
     def delete(self, plugin_id: int, **kwargs) -> dict[str, Any]:
         """Deletes all plugin files associated with a plugin.
@@ -592,13 +682,7 @@ class PluginIdFileIdService(ServiceContextService):
         )
         plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.ANY)
 
-        has_draft = self._uow.drafts_repo.has_draft_modification(
-            plugin_file, current_user
-        )
-
-        return utils.PluginFileDict(
-            plugin_file=plugin_file, plugin=plugin, has_draft=has_draft
-        )
+        return _plugin_file_response_data(self._uow, plugin, [plugin_file])[0]
 
     def modify(
         self,
@@ -658,6 +742,7 @@ class PluginIdFileIdService(ServiceContextService):
             self._uow.plugin_repo.create_file_snapshot(
                 updated_plugin_file, plugin_id=plugin_id
             )
+            self._uow.session.flush()
 
             new_plugin_files = {
                 plugin_file.resource_id: plugin_file
@@ -676,6 +761,7 @@ class PluginIdFileIdService(ServiceContextService):
                 updated_plugin_file,
                 list(types),
             )
+            self._uow.session.flush()
 
         log.debug(
             "Plugin file modification successful",
@@ -683,9 +769,9 @@ class PluginIdFileIdService(ServiceContextService):
             filename=updated_plugin_file.filename,
         )
 
-        return utils.PluginFileDict(
-            plugin_file=updated_plugin_file, plugin=plugin, has_draft=False
-        )
+        return _plugin_file_response_data(self._uow, new_plugin, [updated_plugin_file])[
+            0
+        ]
 
     def delete(self, plugin_id: int, plugin_file_id: int, **kwargs) -> dict[str, Any]:
         """Deletes a plugin file.

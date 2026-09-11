@@ -36,6 +36,8 @@ from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.schemas import ResourceGetQueryParameters
 
 from .service import (
+    NestedSnapshotDetailServiceProtocol,
+    NestedSnapshotListServiceProtocol,
     ResourceSnapshotsIdService,
     ResourceSnapshotsService,
     SnapshotDetailServiceProtocol,
@@ -232,8 +234,12 @@ def generate_nested_resource_snapshots_endpoint(
     searchable_fields: dict[str, Any],
     page_schema: Type[Schema],
     build_fn: Callable,
+    service_type: type[NestedSnapshotListServiceProtocol] | None = None,
 ) -> Resource:
     """Generates a ResourceSnapshotsEndpoint class.
+
+    When service_type is provided, resolve that service through injection and pass
+    the route's parent ID as parent_resource_id for historical membership checks.
 
     Args:
         api: The API
@@ -260,6 +266,7 @@ def generate_nested_resource_snapshots_endpoint(
             page_schema.__name__.rsplit("Schema", 1)
         )
 
+    # Repository-backed services receive the route's parent ID for membership checks.
     route_singular = resource_route[:-1]
     resource_id = f"{route_singular}Id"
 
@@ -271,13 +278,18 @@ def generate_nested_resource_snapshots_endpoint(
         def __init__(
             self,
             snapshots_service: ClassAssistedBuilder[ResourceSnapshotsService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._snapshots_service = snapshots_service.build(
-                resource_model=resource_model,
-                resource_type=resource_type,
-                searchable_fields=searchable_fields,
+            self._snapshots_service = (
+                injector.get(service_type)
+                if service_type is not None
+                else snapshots_service.build(
+                    resource_model=resource_model,
+                    resource_type=resource_type,
+                    searchable_fields=searchable_fields,
+                )
             )
             super().__init__(*args, **kwargs)
 
@@ -304,14 +316,19 @@ def generate_nested_resource_snapshots_endpoint(
             page_index = parsed_query_params["index"]
             page_length = parsed_query_params["page_length"]
 
+            service_kwargs: dict[str, Any] = (
+                {"parent_resource_id": id}
+                if service_type is not None
+                else {"error_if_not_found": True}
+            )
             snapshots, total_num_snapshots = cast(
-                tuple[list[models.ResourceSnapshot], int],
+                tuple[Sequence[Mapping[str, Any]], int],
                 self._snapshots_service.get(
                     resource_id=kwargs[resource_id],
                     search_string=search_string,
                     page_index=page_index,
                     page_length=page_length,
-                    error_if_not_found=True,
+                    **service_kwargs,
                     log=log,
                 ),
             )
@@ -319,7 +336,7 @@ def generate_nested_resource_snapshots_endpoint(
                 f"{base_resource_route}/{id}/"
                 f"{resource_route}/{kwargs[resource_id]}/snapshots",
                 build_fn=build_fn,
-                data=snapshots,
+                data=list(snapshots),
                 group_id=None,
                 query=search_string,
                 draft_type=None,
@@ -341,8 +358,12 @@ def generate_nested_resource_snapshots_id_endpoint(
     resource_route: str,
     response_schema: Type[Schema],
     build_fn: Callable,
+    service_type: type[NestedSnapshotDetailServiceProtocol] | None = None,
 ) -> Resource:
     """Generates a ResourceSnapshotsIdEndpoint class.
+
+    When service_type is provided, resolve that service through injection and pass
+    the route's parent ID as parent_resource_id for historical membership checks.
 
     Args:
         api: The API
@@ -379,12 +400,17 @@ def generate_nested_resource_snapshots_id_endpoint(
         def __init__(
             self,
             snapshots_id_service: ClassAssistedBuilder[ResourceSnapshotsIdService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._snapshots_id_service = snapshots_id_service.build(
-                resource_model=resource_model,
-                resource_type=resource_type,
+            self._snapshots_id_service = (
+                injector.get(service_type)
+                if service_type is not None
+                else snapshots_id_service.build(
+                    resource_model=resource_model,
+                    resource_type=resource_type,
+                )
             )
             super().__init__(*args, **kwargs)
 
@@ -405,12 +431,17 @@ def generate_nested_resource_snapshots_id_endpoint(
                     f"{list(unexpected_kwargs.keys())}"
                 )
 
+            service_kwargs: dict[str, Any] = (
+                {"parent_resource_id": id}
+                if service_type is not None
+                else {"error_if_not_found": True}
+            )
             snapshot = cast(
-                models.ResourceSnapshot,
+                Mapping[str, Any],
                 self._snapshots_id_service.get(
-                    kwargs[resource_id],
+                    resource_id=kwargs[resource_id],
                     snapshot_id=snapshotId,
-                    error_if_not_found=True,
+                    **service_kwargs,
                     log=log,
                 ),
             )

@@ -53,6 +53,32 @@ class SnapshotDetailServiceProtocol(Protocol):
     ) -> Mapping[str, Any]: ...
 
 
+class NestedSnapshotListServiceProtocol(Protocol):
+    """History reads scoped to an explicit parent resource."""
+
+    def get(
+        self,
+        parent_resource_id: int,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs: Any,
+    ) -> tuple[Sequence[Mapping[str, Any]], int]: ...
+
+
+class NestedSnapshotDetailServiceProtocol(Protocol):
+    """Snapshot detail reads scoped to an explicit parent resource."""
+
+    def get(
+        self,
+        parent_resource_id: int,
+        resource_id: int,
+        snapshot_id: int,
+        **kwargs: Any,
+    ) -> Mapping[str, Any]: ...
+
+
 class ResourceSnapshotsService(object):
     @inject
     def __init__(

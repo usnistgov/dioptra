@@ -443,17 +443,22 @@ def get_snapshots_paged(
     page_start: int,
     page_length: int,
     deletion_policy: DeletionPolicy,
+    *,
+    snapshot_filter: sa.ColumnElement[bool] | None = None,
 ) -> tuple[Sequence[ResourceT], int]:
     """Get a resource's history, ordered by creation time and snapshot ID.
 
     Unlike resource collection queries, this includes historical snapshots.
     The resource must exist and satisfy the deletion policy even when the
     search matches no snapshots. Nonpositive page lengths mean unlimited.
+    An optional snapshot_filter scopes both the count and page to an association.
     """
     assert_resource_exists(
         session, resource_id, deletion_policy, resource_type=resource_type
     )
     criteria = [snap_class.resource_id == resource_id]
+    if snapshot_filter is not None:
+        criteria.append(snapshot_filter)
     sql_filter = construct_sql_query_filters(filters, searchable_fields)
     if sql_filter is not None:
         criteria.append(sql_filter)

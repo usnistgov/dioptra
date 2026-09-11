@@ -29,6 +29,7 @@ from dioptra.restapi.db import models as m
 from dioptra.restapi.db.models import Group, Plugin, PluginFile, Resource, Tag
 from dioptra.restapi.db.models.plugins import PluginTaskParameterType
 from dioptra.restapi.errors import (
+    EntityDoesNotExistError,
     EntityRelationshipDoesNotExistError,
     InputParameterNotUniqueError,
     PluginTaskDoesNotExistError,
@@ -237,8 +238,130 @@ class PluginRepository:
             EntityDeletedError: if the plugin is deleted, but policy was to
                 find a non-deleted plugin
         """
+        utils.assert_resource_exists(
+            self.session, resource_id, deletion_policy, resource_type=EntityType.PLUGIN
+        )
         return utils.get_one_snapshot(
-            self.session, Plugin, resource_id, snapshot_id, deletion_policy
+            self.session,
+            Plugin,
+            resource_id,
+            snapshot_id,
+            deletion_policy,
+            resource_type=EntityType.PLUGIN,
+        )
+
+    def get_snapshots_paged(
+        self,
+        resource_id: int,
+        filters: list[dict],
+        page_start: int,
+        page_length: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> tuple[Sequence[Plugin], int]:
+        """Get plugin history and its matching count, oldest snapshots first."""
+        return utils.get_snapshots_paged(
+            self.session,
+            Plugin,
+            resource_id,
+            EntityType.PLUGIN,
+            self.SEARCHABLE_FIELDS,
+            filters,
+            page_start,
+            page_length,
+            deletion_policy,
+        )
+
+    def _file_history_filter(self, plugin_id: int) -> sa.ColumnElement[bool]:
+        """Scope file snapshots to associations with any version of a plugin."""
+        snapshot_ids = (
+            sa.select(m.PluginPluginFile.plugin_file_resource_snapshot_id)
+            .join(
+                Plugin,
+                Plugin.resource_snapshot_id
+                == m.PluginPluginFile.plugin_resource_snapshot_id,
+            )
+            .where(Plugin.resource_id == plugin_id)
+        )
+        return PluginFile.resource_snapshot_id.in_(snapshot_ids)
+
+    def _assert_file_history_exists(
+        self, plugin_id: int, file_id: int, deletion_policy: utils.DeletionPolicy
+    ) -> None:
+        utils.assert_resource_exists(
+            self.session, plugin_id, deletion_policy, resource_type=EntityType.PLUGIN
+        )
+        utils.assert_resource_exists(
+            self.session, file_id, deletion_policy, resource_type=EntityType.PLUGIN_FILE
+        )
+        associated = self.session.scalar(
+            sa.select(
+                sa.exists().where(
+                    PluginFile.resource_id == file_id,
+                    self._file_history_filter(plugin_id),
+                )
+            )
+        )
+        if not associated:
+            raise EntityDoesNotExistError(
+                EntityType.PLUGIN_FILE, resource_id=file_id, plugin_id=plugin_id
+            )
+
+    def get_one_file_snapshot(
+        self,
+        plugin_id: int,
+        file_id: int,
+        snapshot_id: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> PluginFile:
+        """Get a file snapshot historically associated with the specified plugin."""
+        self._assert_file_history_exists(plugin_id, file_id, deletion_policy)
+        snapshot = utils.get_one_snapshot(
+            self.session,
+            PluginFile,
+            file_id,
+            snapshot_id,
+            deletion_policy,
+            resource_type=EntityType.PLUGIN_FILE,
+        )
+        associated = self.session.scalar(
+            sa.select(
+                sa.exists().where(
+                    PluginFile.resource_snapshot_id == snapshot_id,
+                    self._file_history_filter(plugin_id),
+                )
+            )
+        )
+        if not associated:
+            raise EntityDoesNotExistError(
+                EntityType.PLUGIN_FILE,
+                resource_id=file_id,
+                snapshot_id=snapshot_id,
+                plugin_id=plugin_id,
+            )
+        return snapshot
+
+    def get_file_snapshots_paged(
+        self,
+        plugin_id: int,
+        file_id: int,
+        filters: list[dict],
+        page_start: int,
+        page_length: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> tuple[Sequence[PluginFile], int]:
+        """Get only file snapshots historically associated with this plugin."""
+        self._assert_file_history_exists(plugin_id, file_id, deletion_policy)
+        return utils.get_snapshots_paged(
+            self.session,
+            PluginFile,
+            file_id,
+            EntityType.PLUGIN_FILE,
+            self.FILE_SEARCHABLE_FIELDS,
+            filters,
+            page_start,
+            page_length,
+            deletion_policy,
+            snapshot_filter=self._file_history_filter(plugin_id),
         )
 
     def get_by_name(

@@ -1881,6 +1881,7 @@ def test_manage_plugin_snapshots(
         dioptra_client.plugins.snapshots,
         resource_to_rename=plugin_to_rename.copy(),
         modified_resource=modified_plugin.copy(),
+        include_has_draft=True,
     )
 
 
@@ -1928,7 +1929,7 @@ def test_manage_plugin_file_snapshots(
         plugin_id,
         resource_to_rename=plugin_file_to_rename.copy(),
         modified_resource=modified_plugin_file.copy(),
-        drop_additional_fields=["plugin"],
+        include_has_draft=True,
     )
 
 

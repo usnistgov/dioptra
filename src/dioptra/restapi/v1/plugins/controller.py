@@ -17,7 +17,7 @@
 """The module defining the endpoints for Plugin resources."""
 
 import uuid
-from typing import Any, cast
+from typing import cast
 
 import structlog
 from flask import request, send_file
@@ -69,11 +69,15 @@ from .schema import (
     PluginSchema,
 )
 from .service import (
+    PluginFileSnapshotsIdService,
+    PluginFileSnapshotsService,
     PluginIdFileIdService,
     PluginIdFileService,
     PluginIdService,
     PluginIdSnapshotIdService,
     PluginService,
+    PluginSnapshotsIdService,
+    PluginSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -92,6 +96,7 @@ PluginFileSnapshotsResource = generate_nested_resource_snapshots_endpoint(
     searchable_fields=PluginRepository.FILE_SEARCHABLE_FIELDS,
     page_schema=PluginFilePageSchema,
     build_fn=utils.build_plugin_file,
+    service_type=PluginFileSnapshotsService,
 )
 PluginFileSnapshotsIdResource = generate_nested_resource_snapshots_id_endpoint(
     api=api,
@@ -100,6 +105,7 @@ PluginFileSnapshotsIdResource = generate_nested_resource_snapshots_id_endpoint(
     resource_route=V1_PLUGIN_FILES_ROUTE,
     response_schema=PluginFileSchema,
     build_fn=utils.build_plugin_file,
+    service_type=PluginFileSnapshotsIdService,
 )
 
 
@@ -510,11 +516,6 @@ PluginFileIdDraftResource = generate_nested_resource_id_draft_endpoint(
 )
 
 
-def build_plugin(plugin: utils.PluginWithFilesDict) -> dict[str, Any]:
-    plugin["plugin_files"] = plugin["plugin"].plugin_files
-    return utils.build_plugin(plugin)
-
-
 PluginSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
     resource_model=models.Plugin,
@@ -522,14 +523,16 @@ PluginSnapshotsResource = generate_resource_snapshots_endpoint(
     route_prefix=V1_PLUGINS_ROUTE,
     searchable_fields=PluginRepository.SEARCHABLE_FIELDS,
     page_schema=PluginPageSchema,
-    build_fn=build_plugin,
+    build_fn=utils.build_plugin,
+    service_type=PluginSnapshotsService,
 )
 PluginSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
     resource_model=models.Plugin,
     resource_type=EntityType.PLUGIN,
     response_schema=PluginSchema,
-    build_fn=build_plugin,
+    build_fn=utils.build_plugin,
+    service_type=PluginSnapshotsIdService,
 )
 
 PluginTagsResource = generate_resource_tags_endpoint(
