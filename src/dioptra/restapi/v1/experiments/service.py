@@ -16,6 +16,7 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform experiment endpoint operations."""
 
+from collections.abc import Sequence
 from typing import Any
 
 import structlog
@@ -24,12 +25,82 @@ from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils import DeletionPolicy
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.service_context import ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
+
+
+def _experiment_response_data(
+    uow: UnitOfWork,
+    experiments: Sequence[models.Experiment],
+    deletion_policy: DeletionPolicy = DeletionPolicy.ANY,
+) -> list[utils.ExperimentDict]:
+    """Assemble selected snapshots with current entrypoints and draft status.
+
+    deletion_policy applies to the related entrypoints, preserving the existing
+    collection's showDeleted behavior and detail responses' inclusion of deleted refs.
+    """
+    resource_ids = {experiment.resource_id for experiment in experiments}
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        resource_ids, current_user
+    )
+    # Relationships belong to the resource, so load them once per resource ID.
+    entrypoints_by_resource = {
+        resource_id: list(
+            uow.experiment_repo.get_entrypoints(resource_id, deletion_policy)
+        )
+        for resource_id in resource_ids
+    }
+    return [
+        utils.ExperimentDict(
+            experiment=experiment,
+            entrypoints=entrypoints_by_resource[experiment.resource_id],
+            queue=None,
+            has_draft=experiment.resource_id in resource_ids_with_drafts,
+        )
+        for experiment in experiments
+    ]
+
+
+class ExperimentSnapshotsService(ServiceContextService):
+    """Read experiment history using the current resource response shape."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.ExperimentDict], int]:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get experiment snapshots", resource_id=resource_id)
+        experiments, count = self._uow.experiment_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        return _experiment_response_data(self._uow, experiments), count
+
+
+class ExperimentSnapshotsIdService(ServiceContextService):
+    """Read a specific experiment snapshot, including deleted resources."""
+
+    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> utils.ExperimentDict:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get experiment snapshot", resource_id=resource_id, snapshot_id=snapshot_id
+        )
+        experiment = self._uow.experiment_repo.get_one_snapshot(
+            resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        return _experiment_response_data(self._uow, [experiment])[0]
 
 
 class ExperimentService(ServiceContextService):
@@ -42,6 +113,7 @@ class ExperimentService(ServiceContextService):
         description: str,
         group_id: int,
         entrypoint_ids: list[int] | None = None,
+        commit: bool = True,
         **kwargs,
     ) -> utils.ExperimentDict:
         """Create a new experiment.
@@ -52,6 +124,7 @@ class ExperimentService(ServiceContextService):
             description: The description of the experiment.
             group_id: The group that will own the experiment.
             entrypoints_ids: The list of entrypoints for the experiment.
+            commit: If True, commit the transaction. Defaults to True.
 
         Returns:
             The newly created experiment object.
@@ -72,11 +145,13 @@ class ExperimentService(ServiceContextService):
             name,
         )
 
-        with self._uow(commit=True):
+        with self._uow(commit):
             self._uow.experiment_repo.create(new_experiment)
-            entrypoints = self._uow.experiment_repo.create_entrypoints(
+            self._uow.experiment_repo.create_entrypoints(
                 new_experiment, entrypoint_ids or []
             )
+            # Draft workflows defer committing, but response assembly needs IDs.
+            self._uow.session.flush()
 
         log.debug(
             "Experiment registration successful",
@@ -84,12 +159,7 @@ class ExperimentService(ServiceContextService):
             name=new_experiment.name,
         )
 
-        return utils.ExperimentDict(
-            experiment=new_experiment,
-            entrypoints=list(entrypoints),
-            queue=None,
-            has_draft=False,
-        )
+        return _experiment_response_data(self._uow, [new_experiment])[0]
 
     def get(
         self,
@@ -142,30 +212,10 @@ class ExperimentService(ServiceContextService):
             )
         )
 
-        experiments_dict: dict[int, utils.ExperimentDict] = {
-            experiment.resource_id: utils.ExperimentDict(
-                experiment=experiment,
-                # TypedDict requires a list specifically
-                entrypoints=list(
-                    self._uow.experiment_repo.get_entrypoints(
-                        experiment,
-                        deletion_policy,
-                    )
-                ),
-                queue=None,
-                has_draft=False,
-            )
-            for experiment in experiments
-        }
-
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            experiments,
-            current_user,
+        return (
+            _experiment_response_data(self._uow, experiments, deletion_policy),
+            total_num_experiments,
         )
-        for resource_id in resource_ids_with_drafts:
-            experiments_dict[resource_id]["has_draft"] = True
-
-        return list(experiments_dict.values()), total_num_experiments
 
 
 class ExperimentIdService(ServiceContextService):
@@ -192,23 +242,7 @@ class ExperimentIdService(ServiceContextService):
             experiment_id, DeletionPolicy.ANY
         )
 
-        entrypoints = self._uow.experiment_repo.get_entrypoints(
-            experiment,
-            DeletionPolicy.ANY,
-        )
-
-        has_draft = self._uow.drafts_repo.has_draft_modification(
-            experiment,
-            current_user,
-        )
-
-        return utils.ExperimentDict(
-            experiment=experiment,
-            # TypedDict requires a list specifically
-            entrypoints=list(entrypoints),
-            queue=None,
-            has_draft=has_draft,
-        )
+        return _experiment_response_data(self._uow, [experiment])[0]
 
     def modify(
         self,
@@ -216,6 +250,7 @@ class ExperimentIdService(ServiceContextService):
         name: str,
         description: str,
         entrypoint_ids: list[int],
+        commit: bool = True,
         **kwargs,
     ) -> utils.ExperimentDict:
         """Modify an experiment.
@@ -225,6 +260,7 @@ class ExperimentIdService(ServiceContextService):
             name: The new name of the experiment.
             description: The new description of the experiment.
             entrypoint_ids: The new entrypoints of the experiment.
+            commit: If True, commit the transaction. Defaults to True.
 
         Returns:
             The updated experiment object.
@@ -246,11 +282,10 @@ class ExperimentIdService(ServiceContextService):
             creator=current_user,
         )
 
-        with self._uow(commit=True):
+        with self._uow(commit):
             self._uow.experiment_repo.create_snapshot(new_experiment)
-            entrypoints = self._uow.experiment_repo.set_entrypoints(
-                experiment, entrypoint_ids
-            )
+            self._uow.experiment_repo.set_entrypoints(experiment, entrypoint_ids)
+            self._uow.session.flush()
 
         log.debug(
             "Experiment modification successful",
@@ -258,12 +293,7 @@ class ExperimentIdService(ServiceContextService):
             name=name,
         )
 
-        return utils.ExperimentDict(
-            experiment=new_experiment,
-            entrypoints=list(entrypoints),
-            queue=None,
-            has_draft=False,
-        )
+        return _experiment_response_data(self._uow, [new_experiment])[0]
 
     def delete(self, experiment_id: int, **kwargs) -> dict[str, Any]:
         """Delete an experiment.

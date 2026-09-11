@@ -1108,9 +1108,13 @@ def test_manage_experiment_snapshots(
     # Run routine: resource snapshots tests
     routines.run_resource_snapshots_tests(
         dioptra_client.experiments.snapshots,
-        resource_to_rename=experiment_to_rename.copy(),
+        # Entrypoint associations belong to the resource, not individual snapshots.
+        resource_to_rename={
+            **experiment_to_rename,
+            "entrypoints": modified_experiment["entrypoints"],
+        },
         modified_resource=modified_experiment.copy(),
-        drop_additional_fields=["entrypoints"],
+        include_has_draft=True,
     )
 
 

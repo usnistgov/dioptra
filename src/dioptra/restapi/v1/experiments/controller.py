@@ -77,6 +77,8 @@ from .service import (
     ExperimentIdEntrypointsService,
     ExperimentIdService,
     ExperimentService,
+    ExperimentSnapshotsIdService,
+    ExperimentSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -654,6 +656,7 @@ ExperimentSnapshotsResource = generate_resource_snapshots_endpoint(
     searchable_fields=ExperimentRepository.SEARCHABLE_FIELDS,
     page_schema=ExperimentPageSchema,
     build_fn=utils.build_experiment,
+    service_type=ExperimentSnapshotsService,
 )
 ExperimentSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
@@ -661,6 +664,7 @@ ExperimentSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     resource_type=EntityType.EXPERIMENT,
     response_schema=ExperimentSchema,
     build_fn=utils.build_experiment,
+    service_type=ExperimentSnapshotsIdService,
 )
 
 ExperimentTagsResource = generate_resource_tags_endpoint(
