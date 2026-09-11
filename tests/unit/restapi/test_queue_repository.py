@@ -22,6 +22,7 @@ from sqlalchemy.orm.session import Session as DBSession
 import dioptra.restapi.db.models as m
 import tests.unit.restapi.lib.helpers as helpers
 from dioptra.restapi.db.models.constants import resource_lock_types
+from dioptra.restapi.db.repository.utils import DeletionPolicy
 from dioptra.restapi.errors import (
     EntityDeletedError,
     EntityDoesNotExistError,
@@ -29,6 +30,7 @@ from dioptra.restapi.errors import (
     MismatchedResourceTypeError,
     UserNotInGroupError,
 )
+from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 
 @pytest.fixture
@@ -67,6 +69,122 @@ def test_queue_create_queue_not_exists(
     check_queue = db_session.get(m.Queue, queue.resource_snapshot_id)
 
     assert check_queue == queue
+
+
+def test_queue_snapshot_detail(queue_repo, queue_snap_setup):
+    queues, latest = queue_snap_setup
+    queue = queues[0]
+    assert (
+        queue_repo.get_one_snapshot(
+            queue.resource_id, queue.resource_snapshot_id, DeletionPolicy.ANY
+        )
+        == queue
+    )
+    assert (
+        queue_repo.get_one_snapshot(
+            queue.resource_id, latest[0].resource_snapshot_id, DeletionPolicy.ANY
+        )
+        == latest[0]
+    )
+    for resource_id, snapshot_id in [
+        (queue.resource_id, queues[1].resource_snapshot_id),
+        (queue.resource_id, -1),
+        (-1, queue.resource_snapshot_id),
+    ]:
+        with pytest.raises(EntityDoesNotExistError):
+            queue_repo.get_one_snapshot(resource_id, snapshot_id, DeletionPolicy.ANY)
+
+
+def test_queue_snapshot_history(queue_repo, queue_snap_setup):
+    queues, latest = queue_snap_setup
+    queue = queues[0]
+    history, count = queue_repo.get_snapshots_paged(
+        queue.resource_id, [], 0, 0, DeletionPolicy.ANY
+    )
+    assert count == len(history) == 6
+    assert history[0] == queue
+    assert history[-1] == latest[0]
+    assert {snapshot.resource_id for snapshot in history} == {queue.resource_id}
+    page, total = queue_repo.get_snapshots_paged(
+        queue.resource_id, [], 2, 2, DeletionPolicy.ANY
+    )
+    assert page == history[2:4]
+    assert total == count
+    matches, total = queue_repo.get_snapshots_paged(
+        queue.resource_id,
+        parse_search_text("name:*_5"),
+        0,
+        10,
+        DeletionPolicy.ANY,
+    )
+    assert matches == [latest[0]]
+    assert total == 1
+    assert queue_repo.get_snapshots_paged(
+        queue.resource_id,
+        parse_search_text("name:nonexistent"),
+        0,
+        10,
+        DeletionPolicy.ANY,
+    ) == ([], 0)
+    assert queue_repo.get_snapshots_paged(
+        queue.resource_id, [], 10, 10, DeletionPolicy.ANY
+    ) == ([], count)
+
+
+def test_queue_snapshot_history_tied_timestamps(
+    queue_repo, queue_snap_setup, db_session
+):
+    queues, _ = queue_snap_setup
+    queue = queues[0]
+    history, _ = queue_repo.get_snapshots_paged(
+        queue.resource_id, [], 0, 0, DeletionPolicy.ANY
+    )
+    for snapshot in history:
+        snapshot.created_on = queue.created_on
+    db_session.commit()
+    actual, _ = queue_repo.get_snapshots_paged(
+        queue.resource_id, [], 1, 3, DeletionPolicy.ANY
+    )
+    assert [s.resource_snapshot_id for s in actual] == sorted(
+        s.resource_snapshot_id for s in history
+    )[1:4]
+
+
+def test_queue_snapshot_deletion_policy(queue_repo, queue_snap_setup, db_session):
+    queue = queue_snap_setup[0][0]
+    queue_repo.delete(queue)
+    db_session.commit()
+    for policy in [DeletionPolicy.ANY, DeletionPolicy.DELETED]:
+        assert (
+            queue_repo.get_one_snapshot(
+                queue.resource_id, queue.resource_snapshot_id, policy
+            )
+            == queue
+        )
+        assert (
+            queue_repo.get_snapshots_paged(queue.resource_id, [], 0, 10, policy)[1] == 6
+        )
+    with pytest.raises(EntityDeletedError):
+        queue_repo.get_one_snapshot(
+            queue.resource_id, queue.resource_snapshot_id, DeletionPolicy.NOT_DELETED
+        )
+    with pytest.raises(EntityDeletedError):
+        queue_repo.get_snapshots_paged(
+            queue.resource_id, [], 0, 10, DeletionPolicy.NOT_DELETED
+        )
+
+
+def test_queue_snapshot_wrong_resource_type(queue_repo, account, fake_data, db_session):
+    experiment = fake_data.experiment(account.user, account.group)
+    db_session.add(experiment)
+    db_session.commit()
+    for resource_id in [experiment.resource_id, -1]:
+        with pytest.raises(EntityDoesNotExistError):
+            queue_repo.get_snapshots_paged(resource_id, [], 0, 10, DeletionPolicy.ANY)
+        with pytest.raises(EntityDoesNotExistError):
+            queue_repo.get_one_snapshot(
+                resource_id, experiment.resource_snapshot_id, DeletionPolicy.ANY
+            )
 
 
 def test_queue_create_queue_exists(

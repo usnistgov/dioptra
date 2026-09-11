@@ -17,7 +17,6 @@
 """The module defining the endpoints for Queue resources."""
 
 import uuid
-from typing import cast
 from urllib.parse import unquote
 
 import structlog
@@ -54,7 +53,12 @@ from .schema import (
     QueuePageSchema,
     QueueSchema,
 )
-from .service import QueueIdService, QueueService
+from .service import (
+    QueueIdService,
+    QueueService,
+    QueueSnapshotsIdService,
+    QueueSnapshotsService,
+)
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -159,10 +163,7 @@ class QueueIdEndpoint(Resource):
         log = LOGGER.new(
             request_id=str(uuid.uuid4()), resource="Queue", request_type="GET", id=id
         )
-        queue = cast(
-            models.Queue,
-            self._queue_id_service.get(id, error_if_not_found=True, log=log),
-        )
+        queue = self._queue_id_service.get(id, log=log)
         return utils.build_queue(queue)
 
     @login_required
@@ -183,15 +184,11 @@ class QueueIdEndpoint(Resource):
             request_id=str(uuid.uuid4()), resource="Queue", request_type="PUT", id=id
         )
         parsed_obj = request.parsed_obj  # type: ignore
-        queue = cast(
-            models.Queue,
-            self._queue_id_service.modify(
-                id,
-                name=parsed_obj["name"],
-                description=parsed_obj["description"],
-                error_if_not_found=True,
-                log=log,
-            ),
+        queue = self._queue_id_service.modify(
+            id,
+            name=parsed_obj["name"],
+            description=parsed_obj["description"],
+            log=log,
         )
         return utils.build_queue(queue)
 
@@ -221,6 +218,7 @@ QueueSnapshotsResource = generate_resource_snapshots_endpoint(
     searchable_fields=QueueRepository.SEARCHABLE_FIELDS,
     page_schema=QueuePageSchema,
     build_fn=utils.build_queue,
+    service_type=QueueSnapshotsService,
 )
 QueueSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
@@ -228,6 +226,7 @@ QueueSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     resource_type=EntityType.QUEUE,
     response_schema=QueueSchema,
     build_fn=utils.build_queue,
+    service_type=QueueSnapshotsIdService,
 )
 
 QueueTagsResource = generate_resource_tags_endpoint(

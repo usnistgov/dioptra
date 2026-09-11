@@ -16,7 +16,8 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform snapshots sub endpoint operations."""
 
-from typing import Any, Type
+from collections.abc import Mapping, Sequence
+from typing import Any, Protocol, Type
 
 import structlog
 from injector import inject
@@ -29,6 +30,27 @@ from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import construct_sql_query_filters
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
+
+
+class SnapshotListServiceProtocol(Protocol):
+    """History reads that return complete inputs for resource builders."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs: Any,
+    ) -> tuple[Sequence[Mapping[str, Any]], int]: ...
+
+
+class SnapshotDetailServiceProtocol(Protocol):
+    """Snapshot detail reads that return complete inputs for resource builders."""
+
+    def get(
+        self, resource_id: int, snapshot_id: int, **kwargs: Any
+    ) -> Mapping[str, Any]: ...
 
 
 class ResourceSnapshotsService(object):

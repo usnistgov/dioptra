@@ -207,6 +207,46 @@ class QueueRepository:
             self.session, Queue, resource_id, deletion_policy
         )
 
+    def get_one_snapshot(
+        self,
+        resource_id: int,
+        snapshot_id: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> Queue:
+        """Get a specific snapshot belonging to the given queue resource."""
+        utils.assert_resource_exists(
+            self.session, resource_id, deletion_policy, resource_type=EntityType.QUEUE
+        )
+        return utils.get_one_snapshot(
+            self.session,
+            Queue,
+            resource_id,
+            snapshot_id,
+            deletion_policy,
+            resource_type=EntityType.QUEUE,
+        )
+
+    def get_snapshots_paged(
+        self,
+        resource_id: int,
+        filters: list[dict],
+        page_start: int,
+        page_length: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> tuple[Sequence[Queue], int]:
+        """Get queue history and its matching count, oldest snapshots first."""
+        return utils.get_snapshots_paged(
+            self.session,
+            Queue,
+            resource_id,
+            EntityType.QUEUE,
+            self.SEARCHABLE_FIELDS,
+            filters,
+            page_start,
+            page_length,
+            deletion_policy,
+        )
+
     def get_by_name(
         self,
         name: str,

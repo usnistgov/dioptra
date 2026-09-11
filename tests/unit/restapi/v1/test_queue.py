@@ -540,7 +540,7 @@ def test_delete_queue_by_id(
     assert_queue_is_not_associated_with_entrypoint(
         dioptra_client, entrypoint_id=entrypoint["id"], queue_id=queue_to_delete["id"]
     )
-    
+
     assert_retrieving_deleted_resource_snapshots_works(
         dioptra_client.queues.snapshots,
         queue_to_delete["id"],
@@ -695,11 +695,11 @@ def test_manage_queue_snapshots(
         description=queue_to_rename["description"],
     ).json()
 
-    # Run routine: resource snapshots tests
     routines.run_resource_snapshots_tests(
         dioptra_client.queues.snapshots,
         resource_to_rename=queue_to_rename.copy(),
         modified_resource=modified_queue.copy(),
+        include_has_draft=True,
     )
 
 

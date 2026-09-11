@@ -17,6 +17,7 @@
 """The module defining the endpoints for Snapshots."""
 
 import uuid
+from collections.abc import Mapping, Sequence
 from typing import Any, Callable, Type, cast
 from urllib.parse import unquote
 
@@ -25,7 +26,7 @@ from flask import request
 from flask_accepts import accepts, responds
 from flask_login import login_required
 from flask_restx import Namespace, Resource
-from injector import ClassAssistedBuilder, inject
+from injector import ClassAssistedBuilder, Injector, inject
 from marshmallow import Schema
 from structlog.stdlib import BoundLogger
 
@@ -34,7 +35,12 @@ from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.schemas import ResourceGetQueryParameters
 
-from .service import ResourceSnapshotsIdService, ResourceSnapshotsService
+from .service import (
+    ResourceSnapshotsIdService,
+    ResourceSnapshotsService,
+    SnapshotDetailServiceProtocol,
+    SnapshotListServiceProtocol,
+)
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -47,6 +53,7 @@ def generate_resource_snapshots_endpoint(
     searchable_fields: dict[str, Any],
     page_schema: Type[Schema],
     build_fn: Callable,
+    service_type: type[SnapshotListServiceProtocol] | None = None,
 ) -> Resource:
     """Generates a ResourceSnapshotsEndpoint class.
 
@@ -60,6 +67,8 @@ def generate_resource_snapshots_endpoint(
             clause.
         page_schema: The Marshmallow schema for the page response.
         build_fn: A function that builds the response object.
+        service_type: Repository-backed resource service. If omitted, use the legacy
+            model-based snapshot service.
 
     Returns:
         The parameterized ResourceSnapshotsEndpoint class.
@@ -80,13 +89,18 @@ def generate_resource_snapshots_endpoint(
         def __init__(
             self,
             snapshots_service: ClassAssistedBuilder[ResourceSnapshotsService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._snapshots_service = snapshots_service.build(
-                resource_model=resource_model,
-                resource_type=resource_type,
-                searchable_fields=searchable_fields,
+            self._snapshots_service = (
+                injector.get(service_type)
+                if service_type is not None
+                else snapshots_service.build(
+                    resource_model=resource_model,
+                    resource_type=resource_type,
+                    searchable_fields=searchable_fields,
+                )
             )
             super().__init__(*args, **kwargs)
 
@@ -105,20 +119,20 @@ def generate_resource_snapshots_endpoint(
             page_length = parsed_query_params["page_length"]
 
             snapshots, total_num_snapshots = cast(
-                tuple[list[dict[str, Any]], int],
+                tuple[Sequence[Mapping[str, Any]], int],
                 self._snapshots_service.get(
                     resource_id=id,
                     search_string=search_string,
                     page_index=page_index,
                     page_length=page_length,
-                    error_if_not_found=True,
+                    **({"error_if_not_found": True} if service_type is None else {}),
                     log=log,
                 ),
             )
             return utils.build_paging_envelope(
                 f"{route_prefix}/{id}/snapshots",
                 build_fn=build_fn,
-                data=snapshots,
+                data=list(snapshots),
                 group_id=None,
                 query=search_string,
                 draft_type=None,
@@ -139,6 +153,7 @@ def generate_resource_snapshots_id_endpoint(
     resource_type: EntityType,
     response_schema: Type[Schema],
     build_fn: Callable,
+    service_type: type[SnapshotDetailServiceProtocol] | None = None,
 ) -> Resource:
     """Generates a ResourceSnapshotsIdEndpoint class.
 
@@ -148,6 +163,8 @@ def generate_resource_snapshots_id_endpoint(
         resource_type: The type of the resource.
         response_schema: The Marshmallow schema for the response.
         build_fn: A function that builds the response object.
+        service_type: Repository-backed resource service. If omitted, use the legacy
+            model-based snapshot service.
 
     Returns:
         The parameterized ResourceSnapshotsIdEndpoint class.
@@ -171,12 +188,17 @@ def generate_resource_snapshots_id_endpoint(
         def __init__(
             self,
             snapshots_id_service: ClassAssistedBuilder[ResourceSnapshotsIdService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._snapshots_id_service = snapshots_id_service.build(
-                resource_model=resource_model,
-                resource_type=resource_type,
+            self._get_snapshot = (
+                injector.get(service_type).get
+                if service_type is not None
+                else snapshots_id_service.build(
+                    resource_model=resource_model,
+                    resource_type=resource_type,
+                ).get
             )
             super().__init__(*args, **kwargs)
 
@@ -188,11 +210,11 @@ def generate_resource_snapshots_id_endpoint(
                 request_id=str(uuid.uuid4()), resource="Snapshots", request_type="GET"
             )
             snapshot = cast(
-                models.ResourceSnapshot,
-                self._snapshots_id_service.get(
+                Mapping[str, Any],
+                self._get_snapshot(
                     resource_id=id,
                     snapshot_id=snapshotId,
-                    error_if_not_found=True,
+                    **({"error_if_not_found": True} if service_type is None else {}),
                     log=log,
                 ),
             )

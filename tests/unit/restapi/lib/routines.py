@@ -338,10 +338,12 @@ def run_resource_snapshots_tests(
     resource_to_rename: dict[str, Any],
     modified_resource: dict[str, Any],
     drop_additional_fields: list[str] | None = None,
+    include_has_draft: bool = False,
 ):
-    # Remove hasDraft field that isn't present on the snapshot responses
-    modified_resource.pop("hasDraft")
-    resource_to_rename.pop("hasDraft")
+    # Legacy snapshot responses omit hasDraft until their services are migrated.
+    if not include_has_draft:
+        modified_resource.pop("hasDraft")
+        resource_to_rename.pop("hasDraft")
 
     # If exclude_additional_fields is provided, remove those fields from the expected
     # responses
