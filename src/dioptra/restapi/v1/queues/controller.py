@@ -27,8 +27,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.queues import QueueRepository
 from dioptra.restapi.routes import V1_QUEUES_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -212,17 +210,14 @@ QueueIdDraftResource = generate_resource_id_draft_endpoint(
 
 QueueSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Queue,
     resource_type=EntityType.QUEUE,
     route_prefix=V1_QUEUES_ROUTE,
-    searchable_fields=QueueRepository.SEARCHABLE_FIELDS,
     page_schema=QueuePageSchema,
     build_fn=utils.build_queue,
     service_type=QueueSnapshotsService,
 )
 QueueSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Queue,
     resource_type=EntityType.QUEUE,
     response_schema=QueueSchema,
     build_fn=utils.build_queue,

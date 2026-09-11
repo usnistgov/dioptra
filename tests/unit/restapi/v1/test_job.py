@@ -2025,7 +2025,6 @@ def test_manage_job_snapshots(
         dioptra_client.jobs.snapshots,
         resource_to_rename=job_to_change_status.copy(),
         modified_resource=modified_job.copy(),
-        include_has_draft=True,
     )
 
 

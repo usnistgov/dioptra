@@ -26,8 +26,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.types import TypeRepository
 from dioptra.restapi.routes import V1_PLUGIN_PARAMETER_TYPES_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -242,17 +240,14 @@ PluginParameterTypeIdDraftIdResource = generate_resource_id_draft_endpoint(
 
 PluginParameterTypeSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.PluginTaskParameterType,
     resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
     route_prefix=V1_PLUGIN_PARAMETER_TYPES_ROUTE,
-    searchable_fields=TypeRepository.SEARCHABLE_FIELDS,
     page_schema=PluginParameterTypePageSchema,
     build_fn=utils.build_plugin_parameter_type,
     service_type=PluginParameterTypeSnapshotsService,
 )
 PluginParameterTypeSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.PluginTaskParameterType,
     resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
     response_schema=PluginParameterTypeSchema,
     build_fn=utils.build_plugin_parameter_type,

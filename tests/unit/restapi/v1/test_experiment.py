@@ -1114,7 +1114,6 @@ def test_manage_experiment_snapshots(
             "entrypoints": modified_experiment["entrypoints"],
         },
         modified_resource=modified_experiment.copy(),
-        include_has_draft=True,
     )
 
 

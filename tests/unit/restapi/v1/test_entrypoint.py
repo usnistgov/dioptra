@@ -1753,7 +1753,6 @@ def test_manage_entrypoint_snapshots(
         dioptra_client.entrypoints.snapshots,
         resource_to_rename=entrypoint_to_rename.copy(),
         modified_resource=modified_entrypoint.copy(),
-        include_has_draft=True,
     )
 
 def test_tag_entrypoint(

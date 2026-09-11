@@ -17,8 +17,7 @@
 """The module defining the endpoints for Snapshots."""
 
 import uuid
-from collections.abc import Mapping, Sequence
-from typing import Any, Callable, Type, cast
+from typing import Callable, Type
 from urllib.parse import unquote
 
 import structlog
@@ -26,20 +25,17 @@ from flask import request
 from flask_accepts import accepts, responds
 from flask_login import login_required
 from flask_restx import Namespace, Resource
-from injector import ClassAssistedBuilder, Injector, inject
+from injector import Injector, inject
 from marshmallow import Schema
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.schemas import ResourceGetQueryParameters
 
-from .service import (
+from .protocols import (
     NestedSnapshotDetailServiceProtocol,
     NestedSnapshotListServiceProtocol,
-    ResourceSnapshotsIdService,
-    ResourceSnapshotsService,
     SnapshotDetailServiceProtocol,
     SnapshotListServiceProtocol,
 )
@@ -49,28 +45,21 @@ LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 def generate_resource_snapshots_endpoint(
     api: Namespace,
-    resource_model: Type[models.ResourceSnapshot],
     resource_type: EntityType,
     route_prefix: str,
-    searchable_fields: dict[str, Any],
     page_schema: Type[Schema],
     build_fn: Callable,
-    service_type: type[SnapshotListServiceProtocol] | None = None,
-) -> Resource:
+    service_type: type[SnapshotListServiceProtocol],
+) -> type[Resource]:
     """Generates a ResourceSnapshotsEndpoint class.
 
     Args:
         api: The API
-        resource_model: The ORM class for the resource snapshot.
         resource_type: The type of the resource.
         route_prefix: The prefix to append to the API URL.
-        searchable_fields: A dictionary where the keys are the fields that can be
-            searched and the values control how the query is constructed in the where
-            clause.
         page_schema: The Marshmallow schema for the page response.
         build_fn: A function that builds the response object.
-        service_type: Repository-backed resource service. If omitted, use the legacy
-            model-based snapshot service.
+        service_type: The resource-specific snapshot list service.
 
     Returns:
         The parameterized ResourceSnapshotsEndpoint class.
@@ -90,20 +79,11 @@ def generate_resource_snapshots_endpoint(
         @inject
         def __init__(
             self,
-            snapshots_service: ClassAssistedBuilder[ResourceSnapshotsService],
             injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._snapshots_service = (
-                injector.get(service_type)
-                if service_type is not None
-                else snapshots_service.build(
-                    resource_model=resource_model,
-                    resource_type=resource_type,
-                    searchable_fields=searchable_fields,
-                )
-            )
+            self._snapshots_service = injector.get(service_type)
             super().__init__(*args, **kwargs)
 
         @login_required
@@ -120,16 +100,12 @@ def generate_resource_snapshots_endpoint(
             page_index = parsed_query_params["index"]
             page_length = parsed_query_params["page_length"]
 
-            snapshots, total_num_snapshots = cast(
-                tuple[Sequence[Mapping[str, Any]], int],
-                self._snapshots_service.get(
-                    resource_id=id,
-                    search_string=search_string,
-                    page_index=page_index,
-                    page_length=page_length,
-                    **({"error_if_not_found": True} if service_type is None else {}),
-                    log=log,
-                ),
+            snapshots, total_num_snapshots = self._snapshots_service.get(
+                resource_id=id,
+                search_string=search_string,
+                page_index=page_index,
+                page_length=page_length,
+                log=log,
             )
             return utils.build_paging_envelope(
                 f"{route_prefix}/{id}/snapshots",
@@ -151,22 +127,19 @@ def generate_resource_snapshots_endpoint(
 
 def generate_resource_snapshots_id_endpoint(
     api: Namespace,
-    resource_model: Type[models.ResourceSnapshot],
     resource_type: EntityType,
     response_schema: Type[Schema],
     build_fn: Callable,
-    service_type: type[SnapshotDetailServiceProtocol] | None = None,
-) -> Resource:
+    service_type: type[SnapshotDetailServiceProtocol],
+) -> type[Resource]:
     """Generates a ResourceSnapshotsIdEndpoint class.
 
     Args:
         api: The API
-        resource_model: The ORM class for the resource snapshot.
         resource_type: The type of the resource.
         response_schema: The Marshmallow schema for the response.
         build_fn: A function that builds the response object.
-        service_type: Repository-backed resource service. If omitted, use the legacy
-            model-based snapshot service.
+        service_type: The resource-specific snapshot detail service.
 
     Returns:
         The parameterized ResourceSnapshotsIdEndpoint class.
@@ -189,19 +162,11 @@ def generate_resource_snapshots_id_endpoint(
         @inject
         def __init__(
             self,
-            snapshots_id_service: ClassAssistedBuilder[ResourceSnapshotsIdService],
             injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._get_snapshot = (
-                injector.get(service_type).get
-                if service_type is not None
-                else snapshots_id_service.build(
-                    resource_model=resource_model,
-                    resource_type=resource_type,
-                ).get
-            )
+            self._snapshots_id_service = injector.get(service_type)
             super().__init__(*args, **kwargs)
 
         @login_required
@@ -211,14 +176,10 @@ def generate_resource_snapshots_id_endpoint(
             log = LOGGER.new(
                 request_id=str(uuid.uuid4()), resource="Snapshots", request_type="GET"
             )
-            snapshot = cast(
-                Mapping[str, Any],
-                self._get_snapshot(
-                    resource_id=id,
-                    snapshot_id=snapshotId,
-                    **({"error_if_not_found": True} if service_type is None else {}),
-                    log=log,
-                ),
+            snapshot = self._snapshots_id_service.get(
+                resource_id=id,
+                snapshot_id=snapshotId,
+                log=log,
             )
             return build_fn(snapshot)
 
@@ -227,30 +188,26 @@ def generate_resource_snapshots_id_endpoint(
 
 def generate_nested_resource_snapshots_endpoint(
     api: Namespace,
-    resource_model: Type[models.ResourceSnapshot],
     resource_type: EntityType,
     resource_route: str,
     base_resource_route: str,
-    searchable_fields: dict[str, Any],
     page_schema: Type[Schema],
     build_fn: Callable,
-    service_type: type[NestedSnapshotListServiceProtocol] | None = None,
-) -> Resource:
+    service_type: type[NestedSnapshotListServiceProtocol],
+) -> type[Resource]:
     """Generates a ResourceSnapshotsEndpoint class.
 
-    When service_type is provided, resolve that service through injection and pass
+    Resolve the service through injection and pass
     the route's parent ID as parent_resource_id for historical membership checks.
 
     Args:
         api: The API
-        resource_model: The ORM class for the resource snapshot.
         resource_type: The type of the resource.
-        route_prefix: The prefix to append to the API URL.
-        searchable_fields: A dictionary where the keys are the fields that can be
-            searched and the values control how the query is constructed in the where
-            clause.
+        resource_route: The child resource's route segment.
+        base_resource_route: The parent resource's route prefix.
         page_schema: The Marshmallow schema for the page response.
         build_fn: A function that builds the response object.
+        service_type: The resource-specific nested snapshot list service.
 
     Returns:
         The parameterized ResourceSnapshotsEndpoint class.
@@ -277,20 +234,11 @@ def generate_nested_resource_snapshots_endpoint(
         @inject
         def __init__(
             self,
-            snapshots_service: ClassAssistedBuilder[ResourceSnapshotsService],
             injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._snapshots_service = (
-                injector.get(service_type)
-                if service_type is not None
-                else snapshots_service.build(
-                    resource_model=resource_model,
-                    resource_type=resource_type,
-                    searchable_fields=searchable_fields,
-                )
-            )
+            self._snapshots_service = injector.get(service_type)
             super().__init__(*args, **kwargs)
 
         @login_required
@@ -316,21 +264,13 @@ def generate_nested_resource_snapshots_endpoint(
             page_index = parsed_query_params["index"]
             page_length = parsed_query_params["page_length"]
 
-            service_kwargs: dict[str, Any] = (
-                {"parent_resource_id": id}
-                if service_type is not None
-                else {"error_if_not_found": True}
-            )
-            snapshots, total_num_snapshots = cast(
-                tuple[Sequence[Mapping[str, Any]], int],
-                self._snapshots_service.get(
-                    resource_id=kwargs[resource_id],
-                    search_string=search_string,
-                    page_index=page_index,
-                    page_length=page_length,
-                    **service_kwargs,
-                    log=log,
-                ),
+            snapshots, total_num_snapshots = self._snapshots_service.get(
+                parent_resource_id=id,
+                resource_id=kwargs[resource_id],
+                search_string=search_string,
+                page_index=page_index,
+                page_length=page_length,
+                log=log,
             )
             return utils.build_paging_envelope(
                 f"{base_resource_route}/{id}/"
@@ -353,24 +293,24 @@ def generate_nested_resource_snapshots_endpoint(
 
 def generate_nested_resource_snapshots_id_endpoint(
     api: Namespace,
-    resource_model: Type[models.ResourceSnapshot],
     resource_type: EntityType,
     resource_route: str,
     response_schema: Type[Schema],
     build_fn: Callable,
-    service_type: type[NestedSnapshotDetailServiceProtocol] | None = None,
-) -> Resource:
+    service_type: type[NestedSnapshotDetailServiceProtocol],
+) -> type[Resource]:
     """Generates a ResourceSnapshotsIdEndpoint class.
 
-    When service_type is provided, resolve that service through injection and pass
+    Resolve the service through injection and pass
     the route's parent ID as parent_resource_id for historical membership checks.
 
     Args:
         api: The API
-        resource_model: The ORM class for the resource snapshot.
         resource_type: The type of the resource.
+        resource_route: The child resource's route segment.
         response_schema: The Marshmallow schema for the response.
         build_fn: A function that builds the response object.
+        service_type: The resource-specific nested snapshot detail service.
 
     Returns:
         The parameterized ResourceSnapshotsIdEndpoint class.
@@ -399,19 +339,11 @@ def generate_nested_resource_snapshots_id_endpoint(
         @inject
         def __init__(
             self,
-            snapshots_id_service: ClassAssistedBuilder[ResourceSnapshotsIdService],
             injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._snapshots_id_service = (
-                injector.get(service_type)
-                if service_type is not None
-                else snapshots_id_service.build(
-                    resource_model=resource_model,
-                    resource_type=resource_type,
-                )
-            )
+            self._snapshots_id_service = injector.get(service_type)
             super().__init__(*args, **kwargs)
 
         @login_required
@@ -431,19 +363,11 @@ def generate_nested_resource_snapshots_id_endpoint(
                     f"{list(unexpected_kwargs.keys())}"
                 )
 
-            service_kwargs: dict[str, Any] = (
-                {"parent_resource_id": id}
-                if service_type is not None
-                else {"error_if_not_found": True}
-            )
-            snapshot = cast(
-                Mapping[str, Any],
-                self._snapshots_id_service.get(
-                    resource_id=kwargs[resource_id],
-                    snapshot_id=snapshotId,
-                    **service_kwargs,
-                    log=log,
-                ),
+            snapshot = self._snapshots_id_service.get(
+                parent_resource_id=id,
+                resource_id=kwargs[resource_id],
+                snapshot_id=snapshotId,
+                log=log,
             )
             return build_fn(snapshot)
 

@@ -940,7 +940,6 @@ def test_manage_plugin_parameter_type_snapshots(
         dioptra_client.plugin_parameter_types.snapshots,
         resource_to_rename=plugin_param_type_to_rename.copy(),
         modified_resource=modified_plugin_param_type.copy(),
-        include_has_draft=True,
     )
 
 

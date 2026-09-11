@@ -699,7 +699,6 @@ def test_manage_queue_snapshots(
         dioptra_client.queues.snapshots,
         resource_to_rename=queue_to_rename.copy(),
         modified_resource=modified_queue.copy(),
-        include_has_draft=True,
     )
 
 

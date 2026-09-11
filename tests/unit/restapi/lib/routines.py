@@ -337,20 +337,12 @@ def run_resource_snapshots_tests(
     *resource_ids: str | int,
     resource_to_rename: dict[str, Any],
     modified_resource: dict[str, Any],
-    drop_additional_fields: list[str] | None = None,
-    include_has_draft: bool = False,
+    include_has_draft: bool = True,
 ):
-    # Legacy snapshot responses omit hasDraft until their services are migrated.
+    # Deprecated model snapshots retain their legacy response without hasDraft.
     if not include_has_draft:
         modified_resource.pop("hasDraft")
         resource_to_rename.pop("hasDraft")
-
-    # If exclude_additional_fields is provided, remove those fields from the expected
-    # responses
-    if drop_additional_fields:
-        for field in drop_additional_fields:
-            modified_resource.pop(field)
-            resource_to_rename.pop(field)
 
     # Modify the first resource snapshot fields since a second snapshot was created
     resource_to_rename["latestSnapshot"] = False

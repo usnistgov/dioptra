@@ -58,11 +58,12 @@ from .schema import (
     ModelVersionSchema,
 )
 from .service import (
-    MODEL_SEARCHABLE_FIELDS,
     ModelIdService,
     ModelIdVersionsNumberService,
     ModelIdVersionsService,
     ModelService,
+    ModelSnapshotsIdService,
+    ModelSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -354,19 +355,18 @@ ModelIdDraftResource = generate_resource_id_draft_endpoint(
 
 ModelSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.MlModel,
     resource_type=EntityType.ML_MODEL,
     route_prefix=V1_MODELS_ROUTE,
-    searchable_fields=MODEL_SEARCHABLE_FIELDS,
     page_schema=ModelPageSchema,
     build_fn=utils.build_model,
+    service_type=ModelSnapshotsService,
 )
 ModelSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.MlModel,
     resource_type=EntityType.ML_MODEL,
     response_schema=ModelSchema,
     build_fn=utils.build_model,
+    service_type=ModelSnapshotsIdService,
 )
 
 ModelTagsResource = generate_resource_tags_endpoint(

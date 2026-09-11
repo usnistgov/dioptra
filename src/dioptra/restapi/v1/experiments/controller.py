@@ -27,8 +27,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.experiments import ExperimentRepository
 from dioptra.restapi.routes import V1_EXPERIMENTS_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -650,17 +648,14 @@ ExperimentIdDraftResource = generate_resource_id_draft_endpoint(
 
 ExperimentSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Experiment,
     resource_type=EntityType.EXPERIMENT,
     route_prefix=V1_EXPERIMENTS_ROUTE,
-    searchable_fields=ExperimentRepository.SEARCHABLE_FIELDS,
     page_schema=ExperimentPageSchema,
     build_fn=utils.build_experiment,
     service_type=ExperimentSnapshotsService,
 )
 ExperimentSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Experiment,
     resource_type=EntityType.EXPERIMENT,
     response_schema=ExperimentSchema,
     build_fn=utils.build_experiment,

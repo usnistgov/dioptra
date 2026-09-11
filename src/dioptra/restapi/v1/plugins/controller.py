@@ -27,8 +27,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.routes import V1_PLUGIN_FILES_ROUTE, V1_PLUGINS_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -89,18 +87,15 @@ api: Namespace = Namespace("Plugins", description="Plugins endpoint")
 # They must be declared first because of an issue related interactions with the schemas.
 PluginFileSnapshotsResource = generate_nested_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.PluginFile,
     resource_type=EntityType.PLUGIN_FILE,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     base_resource_route=V1_PLUGINS_ROUTE,
-    searchable_fields=PluginRepository.FILE_SEARCHABLE_FIELDS,
     page_schema=PluginFilePageSchema,
     build_fn=utils.build_plugin_file,
     service_type=PluginFileSnapshotsService,
 )
 PluginFileSnapshotsIdResource = generate_nested_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.PluginFile,
     resource_type=EntityType.PLUGIN_FILE,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     response_schema=PluginFileSchema,
@@ -518,17 +513,14 @@ PluginFileIdDraftResource = generate_nested_resource_id_draft_endpoint(
 
 PluginSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Plugin,
     resource_type=EntityType.PLUGIN,
     route_prefix=V1_PLUGINS_ROUTE,
-    searchable_fields=PluginRepository.SEARCHABLE_FIELDS,
     page_schema=PluginPageSchema,
     build_fn=utils.build_plugin,
     service_type=PluginSnapshotsService,
 )
 PluginSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Plugin,
     resource_type=EntityType.PLUGIN,
     response_schema=PluginSchema,
     build_fn=utils.build_plugin,

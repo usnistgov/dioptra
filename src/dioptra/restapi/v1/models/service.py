@@ -59,6 +59,75 @@ MODEL_SORTABLE_FIELDS: Final[dict[str, Any]] = {
 }
 
 
+def _require_model_snapshot_resource(resource_id: int) -> None:
+    """Preserve resource validation for the deprecated model snapshot routes."""
+    resource = db.session.scalar(
+        select(models.Resource).filter_by(
+            resource_id=resource_id, resource_type=EntityType.ML_MODEL.db_table_name
+        )
+    )
+    if resource is None:
+        raise EntityDoesNotExistError(EntityType.ML_MODEL, resource_id=resource_id)
+
+
+class ModelSnapshotsService:
+    """Legacy model history, isolated from the repository-backed snapshot services."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[dict[str, Any]], int]:
+        _require_model_snapshot_resource(resource_id)
+        filters = [models.Resource.resource_id == resource_id]
+        if search_string:
+            filters.append(
+                construct_sql_query_filters(search_string, MODEL_SEARCHABLE_FIELDS)
+            )
+        count = db.session.scalar(
+            select(func.count(models.MlModel.resource_id))
+            .join(models.Resource)
+            .where(*filters)
+        )
+        if count is None:
+            raise BackendDatabaseError
+        if count == 0:
+            return [], count
+        stmt = (
+            select(models.MlModel)
+            .join(models.Resource)
+            .where(*filters)
+            .order_by(models.MlModel.created_on)
+            .offset(page_index)
+            .limit(page_length)
+        )
+        return [
+            {"ml_model": snapshot, "has_draft": None}
+            for snapshot in db.session.scalars(stmt).unique()
+        ], count
+
+
+class ModelSnapshotsIdService:
+    """Legacy model snapshot detail with its existing response representation."""
+
+    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> dict[str, Any]:
+        _require_model_snapshot_resource(resource_id)
+        snapshot = db.session.scalar(
+            select(models.MlModel)
+            .join(models.Resource)
+            .where(
+                models.ResourceSnapshot.resource_snapshot_id == snapshot_id,
+                models.Resource.resource_id == resource_id,
+            )
+        )
+        if snapshot is None:
+            raise EntityDoesNotExistError(EntityType.ML_MODEL, snapshot_id=snapshot_id)
+        return {"ml_model": snapshot, "has_draft": None}
+
+
 class ModelService(object):
     """The service methods for registering and managing models by their unique id."""
 

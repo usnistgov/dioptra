@@ -753,6 +753,7 @@ def test_manage_model_snapshots(
         dioptra_client.models.snapshots,
         resource_to_rename=model_to_rename.copy(),
         modified_resource=modified_model.copy(),
+        include_has_draft=False,
     )
 
 
