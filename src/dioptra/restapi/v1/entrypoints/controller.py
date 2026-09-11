@@ -84,6 +84,8 @@ from .service import (
     EntrypointService,
     EntrypointSnapshotIdService,
     SwapsRetrievalService,
+    EntrypointSnapshotsIdService,
+    EntrypointSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -893,6 +895,7 @@ EntrypointSnapshotsResource = generate_resource_snapshots_endpoint(
     searchable_fields=EntrypointRepository.SEARCHABLE_FIELDS,
     page_schema=EntrypointPageSchema,
     build_fn=utils.build_entrypoint,
+    service_type=EntrypointSnapshotsService,
 )
 EntrypointSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
@@ -900,6 +903,7 @@ EntrypointSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     resource_type=EntityType.ENTRY_POINT,
     response_schema=EntrypointSchema,
     build_fn=utils.build_entrypoint,
+    service_type=EntrypointSnapshotsIdService,
 )
 
 EntrypointTagsResource = generate_resource_tags_endpoint(

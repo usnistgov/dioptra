@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import chain
@@ -175,6 +176,69 @@ def _lint_report(
     return {"valid": True, "issues": []}
 
 
+def _entrypoint_response_data(
+    uow: UnitOfWork, entrypoints: Sequence[models.EntryPoint]
+) -> list[utils.EntrypointDict]:
+    """Assemble selected snapshots with current queues and user-specific draft status."""
+    resource_ids = {entrypoint.resource_id for entrypoint in entrypoints}
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        resource_ids, current_user
+    )
+    # Queues are resource-level relationships: load once per distinct resource,
+    # not once per historical snapshot. Use IDs to avoid cached child collections.
+    queues_by_resource = {
+        resource_id: list(
+            uow.entrypoint_repo.get_queues(resource_id, DeletionPolicy.NOT_DELETED)
+        )
+        for resource_id in resource_ids
+    }
+    return [
+        utils.EntrypointDict(
+            entry_point=entrypoint,
+            queues=queues_by_resource[entrypoint.resource_id],
+            has_draft=entrypoint.resource_id in resource_ids_with_drafts,
+        )
+        for entrypoint in entrypoints
+    ]
+
+
+class EntrypointSnapshotsService(ServiceContextService):
+    """Read entrypoint history using the current resource response shape."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.EntrypointDict], int]:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get entrypoint snapshots", resource_id=resource_id)
+        entrypoints, count = self._uow.entrypoint_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        return _entrypoint_response_data(self._uow, entrypoints), count
+
+
+class EntrypointSnapshotsIdService(ServiceContextService):
+    """Read a specific entrypoint snapshot, including deleted resources."""
+
+    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> utils.EntrypointDict:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get entrypoint snapshot", resource_id=resource_id, snapshot_id=snapshot_id
+        )
+        entrypoint = self._uow.entrypoint_repo.get_one_snapshot(
+            resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        return _entrypoint_response_data(self._uow, [entrypoint])[0]
+
+
 class EntrypointService(object):
     """The service methods for creating and managing entrypoints."""
 
@@ -288,9 +352,7 @@ class EntrypointService(object):
 
         with self._uow(commit):
             self._uow.entrypoint_repo.create(new_entrypoint)
-            queues = self._uow.entrypoint_repo.create_queues(
-                new_entrypoint, queues=queue_ids
-            )
+            self._uow.entrypoint_repo.create_queues(new_entrypoint, queues=queue_ids)
             plugins = self._uow.entrypoint_repo.create_entrypoint_plugins(
                 new_entrypoint, plugins=list(set(plugin_ids))
             )
@@ -312,6 +374,8 @@ class EntrypointService(object):
                 on_save=on_save,
                 log=log,
             )
+            # Draft/import workflows defer committing, but response assembly needs IDs.
+            self._uow.session.flush()
 
         log.debug(
             "Entrypoint registration successful",
@@ -319,9 +383,7 @@ class EntrypointService(object):
             name=new_entrypoint.name,
         )
 
-        return utils.EntrypointDict(
-            entry_point=new_entrypoint, queues=list(queues), has_draft=False
-        )
+        return _entrypoint_response_data(self._uow, [new_entrypoint])[0]
 
     def get(
         self,
@@ -375,32 +437,7 @@ class EntrypointService(object):
             )
         )
 
-        # TODO: do we want to issue a query for every entrypoint to get child snapshots?
-        #       this is how it was done in experiments
-        # James: get_many_queues that takes list of entrypoints and returns list of lists
-        #        then use zip iterator to build entrypoint_dicts
-        #        do this for experiments as well.
-        entrypoint_dicts = {
-            entrypoint.resource_id: utils.EntrypointDict(
-                entry_point=entrypoint,
-                queues=list(
-                    self._uow.entrypoint_repo.get_queues(
-                        entrypoint.resource_id, DeletionPolicy.NOT_DELETED
-                    )
-                ),
-                has_draft=False,
-            )
-            for entrypoint in entrypoints
-        }
-
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            entrypoints,
-            cast(User, current_user),
-        )
-        for resource_id in resource_ids_with_drafts:
-            entrypoint_dicts[resource_id]["has_draft"] = True
-
-        return list(entrypoint_dicts.values()), total_num_entrypoints
+        return _entrypoint_response_data(self._uow, entrypoints), total_num_entrypoints
 
 
 class EntrypointIdService(ServiceContextService):
@@ -474,18 +511,7 @@ class EntrypointIdService(ServiceContextService):
                 entrypoint_id, entrypoint_snapshot_id, DeletionPolicy.ANY
             )
 
-        queues = self._uow.entrypoint_repo.get_queues(
-            entrypoint, DeletionPolicy.NOT_DELETED
-        )
-
-        has_draft = self._uow.drafts_repo.has_draft_modification(
-            entrypoint,
-            cast(User, current_user),
-        )
-
-        return utils.EntrypointDict(
-            entry_point=entrypoint, queues=list(queues), has_draft=has_draft
-        )
+        return _entrypoint_response_data(self._uow, [entrypoint])[0]
 
     def modify(
         self,
@@ -616,7 +642,7 @@ class EntrypointIdService(ServiceContextService):
             ]
 
         with self._uow(commit):
-            queues = self._uow.entrypoint_repo.set_queues(new_entrypoint, queue_ids)
+            self._uow.entrypoint_repo.set_queues(new_entrypoint, queue_ids)
             self._uow.entrypoint_repo.create_snapshot(new_entrypoint)
 
             if replacing_bindings:
@@ -678,6 +704,7 @@ class EntrypointIdService(ServiceContextService):
                 on_save=on_save,
                 log=log,
             )
+            self._uow.session.flush()
         log.debug(
             "Entrypoint modification successful",
             entrypoint_id=entrypoint_id,
@@ -685,9 +712,7 @@ class EntrypointIdService(ServiceContextService):
             description=description,
         )
 
-        return utils.EntrypointDict(
-            entry_point=new_entrypoint, queues=list(queues), has_draft=False
-        )
+        return _entrypoint_response_data(self._uow, [new_entrypoint])[0]
 
     def _select_plugin_snapshots(
         self,
