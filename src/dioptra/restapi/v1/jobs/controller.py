@@ -70,6 +70,8 @@ from .service import (
     JobIdStatusService,
     JobLogService,
     JobService,
+    JobSnapshotsIdService,
+    JobSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -482,6 +484,7 @@ JobSnapshotsResource = generate_resource_snapshots_endpoint(
     searchable_fields=JobRepository.SEARCHABLE_FIELDS,
     page_schema=JobPageSchema,
     build_fn=utils.build_job,
+    service_type=JobSnapshotsService,
 )
 JobSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
@@ -489,6 +492,7 @@ JobSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     resource_type=EntityType.JOB,
     response_schema=JobSchema,
     build_fn=utils.build_job,
+    service_type=JobSnapshotsIdService,
 )
 
 JobTagsResource = generate_resource_tags_endpoint(
