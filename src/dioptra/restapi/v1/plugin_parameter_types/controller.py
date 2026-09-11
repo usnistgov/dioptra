@@ -17,7 +17,6 @@
 """The module defining the endpoints for PluginParameterType resources."""
 
 import uuid
-from typing import cast
 
 import structlog
 from flask import request
@@ -53,7 +52,12 @@ from .schema import (
     PluginParameterTypePageSchema,
     PluginParameterTypeSchema,
 )
-from .service import PluginParameterTypeIdService, PluginParameterTypeService
+from .service import (
+    PluginParameterTypeIdService,
+    PluginParameterTypeService,
+    PluginParameterTypeSnapshotsIdService,
+    PluginParameterTypeSnapshotsService,
+)
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -178,12 +182,7 @@ class PluginParameterTypeIdEndpoint(Resource):
             request_type="GET",
             id=id,
         )
-        plugin_parameter_type = cast(
-            models.PluginTaskParameterType,
-            self._plugin_parameter_type_id_service.get(
-                id, error_if_not_found=True, log=log
-            ),
-        )
+        plugin_parameter_type = self._plugin_parameter_type_id_service.get(id, log=log)
         return utils.build_plugin_parameter_type(plugin_parameter_type)
 
     @login_required
@@ -212,16 +211,12 @@ class PluginParameterTypeIdEndpoint(Resource):
             id=id,
         )
         parsed_obj = request.parsed_obj  # type: ignore
-        plugin_parameter_type = cast(
-            models.PluginTaskParameterType,
-            self._plugin_parameter_type_id_service.modify(
-                id,
-                name=parsed_obj["name"],
-                structure=parsed_obj["structure"],
-                description=parsed_obj["description"],
-                error_if_not_found=True,
-                log=log,
-            ),
+        plugin_parameter_type = self._plugin_parameter_type_id_service.modify(
+            id,
+            name=parsed_obj["name"],
+            structure=parsed_obj["structure"],
+            description=parsed_obj["description"],
+            log=log,
         )
         return utils.build_plugin_parameter_type(plugin_parameter_type)
 
@@ -253,6 +248,7 @@ PluginParameterTypeSnapshotsResource = generate_resource_snapshots_endpoint(
     searchable_fields=TypeRepository.SEARCHABLE_FIELDS,
     page_schema=PluginParameterTypePageSchema,
     build_fn=utils.build_plugin_parameter_type,
+    service_type=PluginParameterTypeSnapshotsService,
 )
 PluginParameterTypeSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
@@ -260,6 +256,7 @@ PluginParameterTypeSnapshotsIdResource = generate_resource_snapshots_id_endpoint
     resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
     response_schema=PluginParameterTypeSchema,
     build_fn=utils.build_plugin_parameter_type,
+    service_type=PluginParameterTypeSnapshotsIdService,
 )
 
 PluginParameterTypeTagsResource = generate_resource_tags_endpoint(

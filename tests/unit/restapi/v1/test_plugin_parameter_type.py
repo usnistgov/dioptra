@@ -20,6 +20,7 @@ This module contains a set of tests that validate the CRUD operations and additi
 functionalities for the plugin parameter type entity. The tests ensure that the plugin
 parameter types can be submitted and retrieved as expected through the REST API.
 """
+
 from http import HTTPStatus
 from typing import Any
 
@@ -144,6 +145,7 @@ def assert_plugin_parameter_type_is_not_found(
     """
     response = dioptra_client.plugin_parameter_types.get_by_id(id)
     assert response.status_code == HTTPStatus.NOT_FOUND
+
 
 def assert_plugin_parameter_type_is_deleted(
     dioptra_client: DioptraClient[DioptraResponseProtocol], id: int
@@ -546,7 +548,6 @@ def test_plugin_parameter_type_show_deleted(
         registered_plugin_parameter_types["integer"]["id"],
         registered_plugin_parameter_types["boolean"]["id"],
         registered_plugin_parameter_types["any"]["id"],
-
     }
 
     routines.run_show_deleted_tests(
@@ -937,8 +938,9 @@ def test_manage_plugin_parameter_type_snapshots(
     # Run routine: resource snapshots tests
     routines.run_resource_snapshots_tests(
         dioptra_client.plugin_parameter_types.snapshots,
-        resource_to_rename=plugin_param_type_to_rename,
-        modified_resource=modified_plugin_param_type,
+        resource_to_rename=plugin_param_type_to_rename.copy(),
+        modified_resource=modified_plugin_param_type.copy(),
+        include_has_draft=True,
     )
 
 

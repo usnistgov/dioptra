@@ -78,7 +78,7 @@ from dioptra.restapi.v1.shared.resource_service import (
     ResourceService,
 )
 from dioptra.restapi.v1.shared.signature_analysis import get_plugin_signatures
-from dioptra.restapi.v1.utils import PluginParameterTypeDict, PluginWithFilesDict
+from dioptra.restapi.v1.utils import PluginWithFilesDict
 
 from .lib.download_repository_archive import download_repository_archive
 from .schema import (
@@ -508,18 +508,14 @@ class ResourceImportService(object):
                     param_type["name"], group_id=group_id, log=log
                 )
                 if existing:
-                    param_type_dict = cast(
-                        PluginParameterTypeDict,
-                        self._plugin_parameter_type_id_service.modify(
-                            plugin_parameter_type_id=existing.resource_id,
-                            name=param_type["name"],
-                            description=param_type.get("description", None),
-                            structure=param_type.get("structure", None),
-                            group_id=group_id,
-                            error_if_not_found=True,
-                            commit=False,
-                            log=log,
-                        ),
+                    param_type_dict = self._plugin_parameter_type_id_service.modify(
+                        plugin_parameter_type_id=existing.resource_id,
+                        name=param_type["name"],
+                        description=param_type.get("description", None),
+                        structure=param_type.get("structure", None),
+                        group_id=group_id,
+                        commit=False,
+                        log=log,
                     )
                 else:
                     param_type_dict = self._plugin_parameter_type_service.create(
