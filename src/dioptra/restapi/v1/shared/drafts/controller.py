@@ -25,7 +25,7 @@ from flask import request
 from flask_accepts import accepts, responds
 from flask_login import login_required
 from flask_restx import Namespace, Resource
-from injector import ClassAssistedBuilder, inject
+from injector import ClassAssistedBuilder, Injector, inject
 from marshmallow import Schema, fields
 from structlog.stdlib import BoundLogger
 
@@ -41,6 +41,9 @@ from .schema import (
     ModifyDraftBaseSchema,
 )
 from .service import (
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
     ResourceDraftsIdService,
     ResourceDraftsService,
     ResourceIdDraftService,
@@ -54,6 +57,9 @@ def generate_resource_drafts_endpoint(
     resource_type: EntityType,
     route_prefix: str,
     request_schema: Type[Schema],
+    service_type: type[DraftsService] | None = None,
+    response_schema: type[Schema] = DraftSchema,
+    page_schema: type[Schema] = DraftPageSchema,
 ) -> Resource:
     """
     Generates an Resource class for creating and retrieving Drafts
@@ -62,6 +68,9 @@ def generate_resource_drafts_endpoint(
         api: The API namespace
         resource_type: The type of the resource
         request_schema: The request schema type
+        service_type: Resource-specific draft collection service, when migrated.
+        response_schema: Draft envelope schema with a typed resource payload.
+        page_schema: Paged response schema for the draft collection.
 
     Returns:
         The generated Resource class
@@ -81,15 +90,25 @@ def generate_resource_drafts_endpoint(
         def __init__(
             self,
             draft_service: ClassAssistedBuilder[ResourceDraftsService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._draft_service = draft_service.build(resource_type=resource_type)
+            self._draft_service = (
+                injector.get(service_type)
+                if service_type is not None
+                else draft_service.build(resource_type=resource_type)
+            )
+            self._build_response = (
+                self._draft_service.build_response
+                if isinstance(self._draft_service, DraftsService)
+                else partial(utils.build_resource_draft, draft_schema=request_schema)
+            )
             super().__init__(*args, **kwargs)
 
         @login_required
         @accepts(query_params_schema=DraftGetQueryParameters, api=api)
-        @responds(schema=DraftPageSchema, api=api)
+        @responds(schema=page_schema, api=api)
         def get(self):
             """Gets the Drafts for the resource."""
             log = LOGGER.new(
@@ -112,10 +131,8 @@ def generate_resource_drafts_endpoint(
             )
             return utils.build_paging_envelope(
                 f"{route_prefix}/drafts",
-                build_fn=partial(
-                    utils.build_resource_draft, draft_schema=request_schema
-                ),
-                data=drafts,
+                build_fn=self._build_response,
+                data=list(drafts),
                 group_id=group_id,
                 query=None,
                 draft_type=draft_type,
@@ -129,7 +146,7 @@ def generate_resource_drafts_endpoint(
 
         @login_required
         @accepts(schema=request_schema, model_name=model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def post(self):
             """Creates a Draft for the resource."""
             log = LOGGER.new(
@@ -137,13 +154,17 @@ def generate_resource_drafts_endpoint(
             )
             parsed_obj = request.parsed_obj  # noqa: F841
             draft = self._draft_service.create(None, parsed_obj, log=log)
-            return utils.build_resource_draft(draft, draft_schema=request_schema)
+            return self._build_response(draft)
 
     return ResourceDraftsEndpoint
 
 
 def generate_resource_drafts_id_endpoint(
-    api: Namespace, resource_type: EntityType, request_schema: Type[Schema]
+    api: Namespace,
+    resource_type: EntityType,
+    request_schema: Type[Schema],
+    service_type: type[DraftsIdService] | None = None,
+    response_schema: type[Schema] = DraftSchema,
 ) -> Resource:
     """
     Generates an Resource class for modifying and deleting Drafts
@@ -152,6 +173,8 @@ def generate_resource_drafts_id_endpoint(
         api: The API namespace
         resource_type: The type of the resource
         request_schema: The request schema type
+        service_type: Resource-specific draft detail service, when migrated.
+        response_schema: Draft envelope schema with a typed resource payload.
 
     Returns:
         The generated Resource class
@@ -174,29 +197,39 @@ def generate_resource_drafts_id_endpoint(
         def __init__(
             self,
             draft_id_service: ClassAssistedBuilder[ResourceDraftsIdService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._draft_id_service = draft_id_service.build(resource_type=resource_type)
+            self._draft_id_service = (
+                injector.get(service_type)
+                if service_type is not None
+                else draft_id_service.build(resource_type=resource_type)
+            )
+            self._build_response = (
+                self._draft_id_service.build_response
+                if isinstance(self._draft_id_service, DraftsIdService)
+                else partial(utils.build_resource_draft, draft_schema=request_schema)
+            )
             super().__init__(*args, **kwargs)
 
         @login_required
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def get(self, draftId: int):
             """Gets a Draft for the resource."""
             log = LOGGER.new(
                 request_id=str(uuid.uuid4()), resource="Draft", request_type="GET"
             )
             draft = self._draft_id_service.get(
-                draftId, error_if_not_found=True, log=log
+                draftId,
+                log=log,
+                **({"error_if_not_found": True} if service_type is None else {}),
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema
-            )
+            return self._build_response(cast(models.DraftResource, draft))
 
         @login_required
         @accepts(schema=request_schema, model_name=model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def put(self, draftId: int):
             """Modifies a Draft for the resource."""
             log = LOGGER.new(
@@ -204,11 +237,12 @@ def generate_resource_drafts_id_endpoint(
             )
             parsed_obj = request.parsed_obj  # type: ignore
             draft = self._draft_id_service.modify(
-                draftId, payload=parsed_obj, log=log, error_if_not_found=True
+                draftId,
+                payload=parsed_obj,
+                log=log,
+                **({"error_if_not_found": True} if service_type is None else {}),
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema
-            )
+            return self._build_response(cast(models.DraftResource, draft))
 
         @login_required
         @responds(schema=IdStatusResponseSchema, api=api)
@@ -223,7 +257,11 @@ def generate_resource_drafts_id_endpoint(
 
 
 def generate_resource_id_draft_endpoint(
-    api: Namespace, resource_type: EntityType, request_schema: Type[Schema]
+    api: Namespace,
+    resource_type: EntityType,
+    request_schema: Type[Schema],
+    service_type: type[ResourceDraftService] | None = None,
+    response_schema: type[Schema] = DraftSchema,
 ) -> Resource:
     """
     Generates an Resource class for managing the Draft of an existing resource.
@@ -232,6 +270,8 @@ def generate_resource_id_draft_endpoint(
         api: The API namespace
         resource_type: The type of the resource
         request_schema: The request schema type
+        service_type: Resource-specific modification-draft service, when migrated.
+        response_schema: Draft envelope schema with a typed resource payload.
 
     Returns:
         The generated Resource class
@@ -259,29 +299,41 @@ def generate_resource_id_draft_endpoint(
         def __init__(
             self,
             id_draft_service: ClassAssistedBuilder[ResourceIdDraftService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._id_draft_service = id_draft_service.build(resource_type=resource_type)
+            self._id_draft_service = (
+                injector.get(service_type)
+                if service_type is not None
+                else id_draft_service.build(resource_type=resource_type)
+            )
+            self._build_response = (
+                self._id_draft_service.build_response
+                if isinstance(self._id_draft_service, ResourceDraftService)
+                else partial(utils.build_resource_draft, draft_schema=request_schema)
+            )
             super().__init__(*args, **kwargs)
 
         @login_required
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def get(self, id: int):
             """Gets the Draft for this resource."""
             log = LOGGER.new(
                 request_id=str(uuid.uuid4()), resource="Draft", request_type="GET"
             )
             draft, num_other_drafts = self._id_draft_service.get(
-                id, error_if_not_found=True, log=log
+                id,
+                log=log,
+                **({"error_if_not_found": True} if service_type is None else {}),
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema, num_other_drafts
+            return self._build_response(
+                cast(models.DraftResource, draft), num_other_drafts=num_other_drafts
             )
 
         @login_required
         @accepts(schema=request_schema, model_name="Create" + model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def post(self, id: int):
             """Creates a Draft for this resource."""
             log = LOGGER.new(
@@ -291,13 +343,13 @@ def generate_resource_id_draft_endpoint(
             draft, num_other_drafts = self._id_draft_service.create(
                 id, base_resource_id=None, payload=parsed_obj, log=log
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema, num_other_drafts
+            return self._build_response(
+                cast(models.DraftResource, draft), num_other_drafts=num_other_drafts
             )
 
         @login_required
         @accepts(schema=ModifyDraftSchema, model_name="Modify" + model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def put(self, id: int):
             """Modifies the Draft for this resource."""
             log = LOGGER.new(
@@ -305,10 +357,13 @@ def generate_resource_id_draft_endpoint(
             )
             parsed_obj = request.parsed_obj  # type: ignore
             draft, num_other_drafts = self._id_draft_service.modify(
-                id, payload=parsed_obj, error_if_not_found=True, log=log
+                id,
+                payload=parsed_obj,
+                log=log,
+                **({"error_if_not_found": True} if service_type is None else {}),
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema, num_other_drafts
+            return self._build_response(
+                cast(models.DraftResource, draft), num_other_drafts=num_other_drafts
             )
 
         @login_required

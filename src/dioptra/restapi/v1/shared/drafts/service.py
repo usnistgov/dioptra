@@ -17,7 +17,8 @@
 """The server-side functions that perform draft endpoint operations."""
 
 import datetime
-from typing import Any, cast
+from collections.abc import Sequence
+from typing import Any, ClassVar, cast
 
 import structlog
 from flask_login import current_user
@@ -36,9 +37,168 @@ from dioptra.restapi.errors import (
     InvalidDraftBaseResourceSnapshotError,
     MalformedDraftResourceError,
 )
+from dioptra.restapi.service_context import ServiceContextService
+from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
+
+
+class DraftServiceBase(ServiceContextService):
+    """Common persistence context and response projection for migrated draft services."""
+
+    resource_type: ClassVar[EntityType]
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        """Project draft content and form context using resource response fields."""
+        raise NotImplementedError
+
+    def build_response(
+        self, draft: models.DraftResource, num_other_drafts: int | None = None
+    ) -> dict[str, Any]:
+        return utils.build_draft_envelope(
+            draft, self.build_payload(draft), num_other_drafts
+        )
+
+
+class DraftsService(DraftServiceBase):
+    """Shared operations for a resource's draft collection."""
+
+    def get(
+        self,
+        draft_type: str,
+        group_id: int | None,
+        base_resource_id: int | None,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[Sequence[models.DraftResource], int]:
+        kind = {"new": DraftType.RESOURCE, "existing": DraftType.MODIFICATION}.get(
+            draft_type, DraftType.ANY
+        )
+        return self._uow.drafts_repo.get_by_filters_paged(
+            kind,
+            self.resource_type.db_table_name,
+            current_user,
+            group_id,
+            base_resource_id,
+            page_index,
+            page_length,
+        )
+
+    def create(
+        self, base_resource_id: int | None, payload: dict[str, Any], **kwargs
+    ) -> models.DraftResource:
+        data = payload.copy()
+        group_id = data.pop("group_id", None)
+        if group_id is None:
+            raise MalformedDraftResourceError()
+        owner = self._uow.group_repo.get_one(group_id, DeletionPolicy.NOT_DELETED)
+        draft = models.DraftResource(
+            self.resource_type.db_table_name,
+            {
+                "resource_data": data,
+                "resource_id": None,
+                "resource_snapshot_id": None,
+                "base_resource_id": base_resource_id,
+            },
+            owner,
+            current_user,
+        )
+        with self._uow():
+            self._uow.drafts_repo.create_draft_resource(draft)
+        return draft
+
+
+class DraftsIdService(DraftServiceBase):
+    """Shared operations for a draft identified by its own ID."""
+
+    def get(self, draft_id: int, **kwargs) -> models.DraftResource:
+        return self._uow.drafts_repo.get_one(
+            draft_id, self.resource_type.db_table_name, current_user
+        )
+
+    def modify(
+        self, draft_id: int, payload: dict[str, Any], **kwargs
+    ) -> models.DraftResource:
+        draft = self.get(draft_id)
+        with self._uow():
+            self._uow.drafts_repo.update(draft, payload)
+        return draft
+
+    def delete(self, draft_id: int, **kwargs) -> dict[str, Any]:
+        draft = self.get(draft_id)
+        with self._uow():
+            self._uow.drafts_repo.delete(draft)
+        return {"status": "Success", "id": [draft_id]}
+
+
+class ResourceDraftService(DraftServiceBase):
+    """Shared operations for the current user's draft of an existing resource."""
+
+    def get(self, resource_id: int, **kwargs) -> tuple[models.DraftResource, int]:
+        draft = self._uow.drafts_repo.get_draft_modification_by_user(
+            current_user, resource_id, resource_type=self.resource_type
+        )
+        if draft is None:
+            raise DraftDoesNotExistError(resource_id=resource_id)
+        count = self._uow.drafts_repo.get_num_draft_modifications(
+            resource_id, current_user, resource_type=self.resource_type
+        )
+        return draft, count
+
+    def create(
+        self,
+        resource_id: int,
+        base_resource_id: int | None,
+        payload: dict[str, Any],
+        **kwargs,
+    ) -> tuple[models.DraftResource, int]:
+        resource = self._uow.drafts_repo.get_resource(resource_id, DeletionPolicy.ANY)
+        if (
+            resource is None
+            or resource.resource_type != self.resource_type.db_table_name
+        ):
+            raise EntityDoesNotExistError(self.resource_type, resource_id=resource_id)
+        count = self._uow.drafts_repo.get_num_draft_modifications(
+            resource_id, current_user, resource_type=self.resource_type
+        )
+        draft = models.DraftResource(
+            self.resource_type.db_table_name,
+            {
+                "resource_data": payload,
+                "resource_id": resource_id,
+                "resource_snapshot_id": resource.latest_snapshot_id,
+                "base_resource_id": base_resource_id,
+            },
+            resource.owner,
+            current_user,
+        )
+        with self._uow():
+            self._uow.drafts_repo.create_draft_modification(draft)
+        return draft, count
+
+    def modify(
+        self, resource_id: int, payload: dict[str, Any], **kwargs
+    ) -> tuple[models.DraftResource, int]:
+        draft, count = self.get(resource_id)
+        snapshot_id = payload["resource_snapshot_id"]
+        if snapshot_id < draft.payload["resource_snapshot_id"]:
+            raise InvalidDraftBaseResourceSnapshotError(
+                "The provided resource snapshot must be greater than or equal to the base resource snapshot.",
+                base_resource_snapshot_id=draft.payload["resource_snapshot_id"],
+                provided_resource_snapshot_id=snapshot_id,
+            )
+        with self._uow():
+            self._uow.drafts_repo.update(draft, payload["resource_data"], snapshot_id)
+        return draft, count
+
+    def delete(self, resource_id: int, **kwargs) -> dict[str, Any]:
+        draft, _ = self.get(resource_id)
+        draft_id = draft.draft_resource_id
+        with self._uow():
+            self._uow.drafts_repo.delete(draft)
+        return {"status": "Success", "id": [draft_id]}
 
 
 class ResourceDraftsService(object):

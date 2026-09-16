@@ -16,6 +16,9 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """Common schemas for serializing/deserializing resources."""
 
+from collections.abc import Sequence
+from copy import deepcopy
+
 from marshmallow import Schema, fields
 
 from dioptra.restapi.v1.schemas import (
@@ -106,6 +109,45 @@ class DraftSchema(Schema):
         metadata={"description": "Additional metadata about the draft"},
         dump_only=True,
     )
+
+
+def generate_draft_response_schemas(
+    resource_schema: type[Schema],
+    *,
+    payload_fields: Sequence[str],
+) -> tuple[type[Schema], type[Schema]]:
+    """Reuse selected resource response fields as a form-ready draft payload.
+
+    Field names are schema field names, not external data keys. Selecting an unknown
+    or load-only field is a configuration error. Copies preserve the resource's
+    response representation without changing its field definitions.
+    """
+    name = resource_schema.__name__.removesuffix("Schema")
+    resource_fields = resource_schema().fields
+    selected_fields = {}
+    for field_name in payload_fields:
+        if field_name not in resource_fields:
+            raise ValueError(
+                f"Unknown field {field_name!r} in {resource_schema.__name__}"
+            )
+        field = resource_fields[field_name]
+        if field.load_only:
+            raise ValueError(
+                f"Load-only field {field_name!r} cannot be used in a draft response"
+            )
+        selected_fields[field_name] = deepcopy(field)
+    payload_schema = Schema.from_dict(selected_fields, name=f"{name}DraftPayloadSchema")
+    response_schema = type(
+        f"{name}DraftResponseSchema",
+        (DraftSchema,),
+        {"payload": fields.Nested(payload_schema, dump_only=True)},
+    )
+    page_schema = type(
+        f"{name}DraftPageSchema",
+        (BasePageSchema,),
+        {"data": fields.Nested(response_schema, many=True)},
+    )
+    return response_schema, page_schema
 
 
 class ModifyDraftBaseSchema(Schema):

@@ -29,6 +29,12 @@ from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.service_context import ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
+)
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -47,6 +53,31 @@ def _queue_response_data(
         )
         for queue in queues
     ]
+
+
+class QueueDraftServiceBase(DraftServiceBase):
+    """Form-ready queue draft projection shared by the three draft endpoints."""
+
+    resource_type = EntityType.QUEUE
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        return {
+            "name": draft.payload["resource_data"]["name"],
+            "description": draft.payload["resource_data"].get("description"),
+            "group": utils.build_group_ref(draft.target_owner),
+        }
+
+
+class QueueDraftsService(QueueDraftServiceBase, DraftsService):
+    """List and create queue drafts."""
+
+
+class QueueDraftsIdService(QueueDraftServiceBase, DraftsIdService):
+    """Read, update, and delete queue drafts by draft ID."""
+
+
+class QueueIdDraftService(QueueDraftServiceBase, ResourceDraftService):
+    """Manage the current user's modification draft for a queue."""
 
 
 class QueueSnapshotsService(ServiceContextService):

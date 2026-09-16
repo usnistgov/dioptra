@@ -1300,6 +1300,15 @@ def build_resource_draft(
         schema = draft_schema()
     payload = schema.dump(draft.payload["resource_data"])
 
+    return build_draft_envelope(draft, payload, num_other_drafts)
+
+
+def build_draft_envelope(
+    draft: models.DraftResource,
+    payload: dict[str, Any],
+    num_other_drafts: int | None = None,
+) -> dict[str, Any]:
+    """Build draft metadata around a payload prepared by a resource adapter."""
     metadata = {}
     if num_other_drafts is not None:
         metadata["num_other_drafts"] = num_other_drafts

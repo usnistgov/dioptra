@@ -210,7 +210,13 @@ def assert_draft_response_contents_matches_expectations(
     assert isinstance(response["group"]["url"], str)
     assert response["group"]["id"] == expected_contents["group_id"]
 
-    assert response["payload"] == expected_contents["payload"]
+    payload_expected = expected_contents["payload"]
+    if expected_contents.get("form_payload", False):
+        payload_expected = {
+            "group": response["group"],
+            **payload_expected,
+        }
+    assert response["payload"] == payload_expected
 
 
 def assert_tags_response_contents_matches_expectations(

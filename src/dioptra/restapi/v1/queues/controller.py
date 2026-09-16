@@ -46,12 +46,17 @@ from dioptra.restapi.v1.shared.tags.controller import (
 )
 
 from .schema import (
+    QueueDraftPageSchema,
+    QueueDraftResponseSchema,
     QueueGetQueryParameters,
     QueueMutableFieldsSchema,
     QueuePageSchema,
     QueueSchema,
 )
 from .service import (
+    QueueDraftsIdService,
+    QueueDraftsService,
+    QueueIdDraftService,
     QueueIdService,
     QueueService,
     QueueSnapshotsIdService,
@@ -196,16 +201,23 @@ QueueDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.QUEUE,
     route_prefix=V1_QUEUES_ROUTE,
     request_schema=QueueSchema,
+    service_type=QueueDraftsService,
+    response_schema=QueueDraftResponseSchema,
+    page_schema=QueueDraftPageSchema,
 )
 QueueDraftIdResource = generate_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.QUEUE,
     request_schema=QueueMutableFieldsSchema,
+    service_type=QueueDraftsIdService,
+    response_schema=QueueDraftResponseSchema,
 )
 QueueIdDraftResource = generate_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.QUEUE,
     request_schema=QueueMutableFieldsSchema,
+    service_type=QueueIdDraftService,
+    response_schema=QueueDraftResponseSchema,
 )
 
 QueueSnapshotsResource = generate_resource_snapshots_endpoint(
