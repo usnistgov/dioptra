@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from itertools import chain
 from typing import Any, Callable, Iterable, Iterator, cast
@@ -51,6 +52,12 @@ from dioptra.restapi.errors import (
 from dioptra.restapi.service_context import ServiceContext, ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
+)
 from dioptra.restapi.v1.entrypoints.task_engine_yaml import (
     build_task_engine_dict,
     coerce_entrypoint_default_param_types,
@@ -200,6 +207,130 @@ def _entrypoint_response_data(
         )
         for entrypoint in entrypoints
     ]
+
+
+class EntrypointDraftServiceBase(DraftServiceBase):
+    """Form-ready entrypoint content and relationship selections for drafts."""
+
+    resource_type = EntityType.ENTRY_POINT
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        data = draft.payload["resource_data"]
+        base = None
+        if draft.payload["resource_id"] is not None and (
+            "plugin_ids" not in data or "artifact_plugin_ids" not in data
+        ):
+            # Plugin selections excluded from a modification request come from its
+            # saved base snapshot, not the resource's potentially newer version.
+            base = self._uow.entrypoint_repo.get_one_snapshot(
+                draft.payload["resource_id"],
+                draft.payload["resource_snapshot_id"],
+                DeletionPolicy.ANY,
+            )
+
+        selected_plugin_ids = set(data.get("plugin_ids", [])) | set(
+            data.get("artifact_plugin_ids", [])
+        )
+        plugins = {
+            plugin.resource_id: plugin
+            for plugin in self._uow.plugin_repo.get(
+                selected_plugin_ids, DeletionPolicy.ANY
+            )
+        }
+
+        def plugin_references(
+            key: str, base_plugins: Sequence[models.Plugin]
+        ) -> list[dict[str, Any]]:
+            if key not in data:
+                return [
+                    _build_draft_plugin_reference(plugin) for plugin in base_plugins
+                ]
+            return [
+                _build_draft_plugin_reference(plugins[plugin_id])
+                if plugin_id in plugins
+                else {
+                    "id": plugin_id,
+                    "url": utils.build_url(f"{utils.PLUGINS}/{plugin_id}"),
+                }
+                for plugin_id in data[key]
+            ]
+
+        queue_ids = data.get("queue_ids", [])
+        queues = {
+            queue.resource_id: utils.build_queue_ref(queue)
+            for queue in self._uow.queue_repo.get(set(queue_ids), DeletionPolicy.ANY)
+        }
+        artifact_parameters = deepcopy(data.get("artifact_parameters", []))
+        output_parameters = [
+            parameter
+            for artifact in artifact_parameters
+            for parameter in artifact.setdefault("output_params", [])
+        ]
+        type_ids = {parameter["parameter_type_id"] for parameter in output_parameters}
+        parameter_types = {
+            parameter_type.resource_id: utils.build_plugin_parameter_type_ref(
+                parameter_type
+            )
+            for parameter_type in self._uow.type_repo.get(type_ids, DeletionPolicy.ANY)
+        }
+        for parameter in output_parameters:
+            type_id = parameter["parameter_type_id"]
+            parameter["parameter_type"] = parameter_types.get(
+                type_id,
+                {
+                    "id": type_id,
+                    "url": utils.build_url(f"{utils.PLUGIN_PARAMETER_TYPES}/{type_id}"),
+                },
+            )
+        return {
+            "name": data["name"],
+            "description": data.get("description"),
+            "group": utils.build_group_ref(draft.target_owner),
+            "task_graph": data["task_graph"],
+            "artifact_graph": data.get("artifact_graph", ""),
+            "parameters": deepcopy(data.get("parameters", [])),
+            "artifact_parameters": artifact_parameters,
+            "queues": [
+                queues.get(
+                    queue_id,
+                    {
+                        "id": queue_id,
+                        "url": utils.build_url(f"{utils.QUEUES}/{queue_id}"),
+                    },
+                )
+                for queue_id in queue_ids
+            ],
+            "plugins": plugin_references(
+                "plugin_ids",
+                [link.plugin for link in base.entry_point_plugins] if base else [],
+            ),
+            "artifact_plugins": plugin_references(
+                "artifact_plugin_ids",
+                [link.plugin for link in base.entry_point_artifact_plugins]
+                if base
+                else [],
+            ),
+        }
+
+
+def _build_draft_plugin_reference(plugin: models.Plugin) -> dict[str, Any]:
+    return utils.build_entrypoint_plugin(
+        utils.PluginWithFilesDict(
+            plugin=plugin, plugin_files=list(plugin.plugin_files), has_draft=False
+        )
+    )
+
+
+class EntrypointDraftsService(EntrypointDraftServiceBase, DraftsService):
+    """List and create entrypoint drafts."""
+
+
+class EntrypointDraftsIdService(EntrypointDraftServiceBase, DraftsIdService):
+    """Read, update, and delete entrypoint drafts by draft ID."""
+
+
+class EntrypointIdDraftService(EntrypointDraftServiceBase, ResourceDraftService):
+    """Manage the current user's modification draft for an entrypoint."""
 
 
 class EntrypointSnapshotsService(ServiceContextService):

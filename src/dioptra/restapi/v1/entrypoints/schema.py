@@ -43,6 +43,7 @@ from dioptra.restapi.v1.schemas import (
     generate_base_resource_ref_schema,
     generate_base_resource_schema,
 )
+from dioptra.restapi.v1.shared.drafts.schema import generate_draft_response_schemas
 
 
 class EntrypointPluginFileSchema(Schema):
@@ -340,6 +341,25 @@ class EntrypointSchema(
         metadata={"description": "The queue for the entrypoint."},
         dump_only=True,
     )
+
+
+EntrypointDraftResponseSchema, EntrypointDraftPageSchema = (
+    generate_draft_response_schemas(
+        EntrypointSchema,
+        payload_fields=(
+            "name",
+            "description",
+            "group",
+            "taskGraph",
+            "artifactGraph",
+            "parameters",
+            "artifactParameters",
+            "queues",
+            "plugins",
+            "artifactPlugins",
+        ),
+    )
+)
 
 
 class EntrypointDraftSchema(
