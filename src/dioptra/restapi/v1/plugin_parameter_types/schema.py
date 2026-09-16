@@ -30,6 +30,7 @@ from dioptra.restapi.v1.schemas import (
     generate_base_resource_ref_schema,
     generate_base_resource_schema,
 )
+from dioptra.restapi.v1.shared.drafts.schema import generate_draft_response_schemas
 
 PluginParameterTypeRefBaseSchema = generate_base_resource_ref_schema(
     "PluginParameterType"
@@ -72,6 +73,14 @@ class PluginParameterTypeSchema(
     PluginParameterTypeBaseSchema,  # type: ignore
 ):
     """The schema for the data stored in a PluginParameterType resource."""
+
+
+PluginParameterTypeDraftResponseSchema, PluginParameterTypeDraftPageSchema = (
+    generate_draft_response_schemas(
+        PluginParameterTypeSchema,
+        payload_fields=("name", "description", "structure", "group"),
+    )
+)
 
 
 class PluginParameterTypePageSchema(BasePageSchema):

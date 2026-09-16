@@ -33,6 +33,12 @@ from dioptra.restapi.errors import (
 from dioptra.restapi.service_context import ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
+)
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 from dioptra.task_engine.type_registry import BUILTIN_TYPES
 
@@ -53,6 +59,38 @@ def _plugin_parameter_type_response_data(
         )
         for type_ in types
     ]
+
+
+class PluginParameterTypeDraftServiceBase(DraftServiceBase):
+    """Form-ready parameter type projection shared by the draft endpoints."""
+
+    resource_type = EntityType.PLUGIN_TASK_PARAMETER_TYPE
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        return {
+            "name": draft.payload["resource_data"]["name"],
+            "description": draft.payload["resource_data"].get("description"),
+            "structure": draft.payload["resource_data"].get("structure"),
+            "group": utils.build_group_ref(draft.target_owner),
+        }
+
+
+class PluginParameterTypeDraftsService(
+    PluginParameterTypeDraftServiceBase, DraftsService
+):
+    """List and create parameter type drafts."""
+
+
+class PluginParameterTypeDraftsIdService(
+    PluginParameterTypeDraftServiceBase, DraftsIdService
+):
+    """Read, update, and delete parameter type drafts by draft ID."""
+
+
+class PluginParameterTypeIdDraftService(
+    PluginParameterTypeDraftServiceBase, ResourceDraftService
+):
+    """Manage the current user's modification draft for a parameter type."""
 
 
 class PluginParameterTypeSnapshotsService(ServiceContextService):

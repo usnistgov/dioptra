@@ -45,12 +45,17 @@ from dioptra.restapi.v1.shared.tags.controller import (
 )
 
 from .schema import (
+    PluginParameterTypeDraftPageSchema,
+    PluginParameterTypeDraftResponseSchema,
     PluginParameterTypeGetQueryParameters,
     PluginParameterTypeMutableFieldsSchema,
     PluginParameterTypePageSchema,
     PluginParameterTypeSchema,
 )
 from .service import (
+    PluginParameterTypeDraftsIdService,
+    PluginParameterTypeDraftsService,
+    PluginParameterTypeIdDraftService,
     PluginParameterTypeIdService,
     PluginParameterTypeService,
     PluginParameterTypeSnapshotsIdService,
@@ -224,18 +229,25 @@ PluginParameterTypeDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
     route_prefix=V1_PLUGIN_PARAMETER_TYPES_ROUTE,
     request_schema=PluginParameterTypeSchema,
+    service_type=PluginParameterTypeDraftsService,
+    response_schema=PluginParameterTypeDraftResponseSchema,
+    page_schema=PluginParameterTypeDraftPageSchema,
 )
 
 PluginParameterTypeDraftIdResource = generate_resource_drafts_id_endpoint(
     api=api,
     resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
     request_schema=PluginParameterTypeMutableFieldsSchema,
+    service_type=PluginParameterTypeDraftsIdService,
+    response_schema=PluginParameterTypeDraftResponseSchema,
 )
 
 PluginParameterTypeIdDraftIdResource = generate_resource_id_draft_endpoint(
     api=api,
     resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
     request_schema=PluginParameterTypeMutableFieldsSchema,
+    service_type=PluginParameterTypeIdDraftService,
+    response_schema=PluginParameterTypeDraftResponseSchema,
 )
 
 PluginParameterTypeSnapshotsResource = generate_resource_snapshots_endpoint(
