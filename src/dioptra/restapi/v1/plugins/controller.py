@@ -59,6 +59,8 @@ from dioptra.restapi.v1.shared.tags.controller import (
 from .schema import (
     PluginDraftPageSchema,
     PluginDraftResponseSchema,
+    PluginFileDraftPageSchema,
+    PluginFileDraftResponseSchema,
     PluginFileGetQueryParameters,
     PluginFileMutableFieldsSchema,
     PluginFilePageSchema,
@@ -71,6 +73,9 @@ from .schema import (
 from .service import (
     PluginDraftsIdService,
     PluginDraftsService,
+    PluginFileDraftsIdService,
+    PluginFileDraftsService,
+    PluginFileIdDraftService,
     PluginFileSnapshotsIdService,
     PluginFileSnapshotsService,
     PluginIdDraftService,
@@ -503,23 +508,28 @@ PluginIdDraftResource = generate_resource_id_draft_endpoint(
 PluginFileDraftResource = generate_nested_resource_drafts_endpoint(
     api,
     resource_type=EntityType.PLUGIN_FILE,
-    base_resource_type=EntityType.PLUGIN,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     base_resource_route=V1_PLUGINS_ROUTE,
     request_schema=PluginFileSchema(exclude=["groupId"]),
+    service_type=PluginFileDraftsService,
+    response_schema=PluginFileDraftResponseSchema,
+    page_schema=PluginFileDraftPageSchema,
 )
 PluginFileDraftIdResource = generate_nested_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.PLUGIN_FILE,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     request_schema=PluginFileSchema(exclude=["groupId"]),
+    service_type=PluginFileDraftsIdService,
+    response_schema=PluginFileDraftResponseSchema,
 )
 PluginFileIdDraftResource = generate_nested_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.PLUGIN_FILE,
-    base_resource_type=EntityType.PLUGIN,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     request_schema=PluginFileSchema(exclude=["groupId"]),
+    service_type=PluginFileIdDraftService,
+    response_schema=PluginFileDraftResponseSchema,
 )
 
 

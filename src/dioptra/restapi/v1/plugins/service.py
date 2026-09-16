@@ -17,6 +17,7 @@
 """The server-side functions that perform plugin endpoint operations."""
 
 from collections.abc import Sequence
+from copy import deepcopy
 from itertools import chain
 from typing import Any
 
@@ -102,6 +103,79 @@ class PluginDraftsIdService(PluginDraftServiceBase, DraftsIdService):
 
 class PluginIdDraftService(PluginDraftServiceBase, ResourceDraftService):
     """Manage the current user's modification draft for a plugin."""
+
+
+class PluginFileDraftServiceBase(DraftServiceBase):
+    """Form-ready file content, task references, and parent context for drafts."""
+
+    resource_type = EntityType.PLUGIN_FILE
+    base_resource_type = EntityType.PLUGIN
+
+    def get_target_resource(
+        self, resource_id: int, base_resource_id: int | None
+    ) -> models.Resource:
+        parent = self.get_parent_resource(base_resource_id)
+        return self._uow.plugin_repo.get_one_file(
+            parent.resource_id, resource_id, DeletionPolicy.NOT_DELETED
+        ).resource
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        data = draft.payload["resource_data"]
+        plugin = self._uow.plugin_repo.get_one(
+            draft.payload["base_resource_id"], DeletionPolicy.ANY
+        )
+        # Projection must not replace the stored write-side IDs with response objects.
+        tasks = deepcopy(data.get("tasks") or {})
+        parameters = []
+        for kind, parameter_fields in (
+            ("functions", ("input_params", "output_params")),
+            ("artifacts", ("output_params",)),
+        ):
+            for task in tasks.setdefault(kind, []):
+                for field in parameter_fields:
+                    parameters.extend(task.setdefault(field, []))
+                if kind == "functions":
+                    for parameter in task["input_params"]:
+                        parameter.setdefault("required", True)
+        type_ids = {parameter["parameter_type_id"] for parameter in parameters}
+        parameter_types = self._uow.type_repo.get(type_ids, DeletionPolicy.ANY)
+        references = {
+            parameter_type.resource_id: utils.build_plugin_parameter_type_ref(
+                parameter_type
+            )
+            for parameter_type in parameter_types
+        }
+        for parameter in parameters:
+            type_id = parameter["parameter_type_id"]
+            # Missing selections remain identifiable/editable. Omit unknown reference
+            # metadata instead of inventing a name or claiming a deletion state.
+            parameter["parameter_type"] = references.get(
+                type_id,
+                {
+                    "id": type_id,
+                    "url": utils.build_url(f"{utils.PLUGIN_PARAMETER_TYPES}/{type_id}"),
+                },
+            )
+        return {
+            "filename": data["filename"],
+            "contents": data["contents"],
+            "description": data.get("description"),
+            "tasks": tasks,
+            "plugin": utils.build_plugin_ref(plugin),
+            "group": utils.build_group_ref(draft.target_owner),
+        }
+
+
+class PluginFileDraftsService(PluginFileDraftServiceBase, DraftsService):
+    """List and create drafts under a plugin."""
+
+
+class PluginFileDraftsIdService(PluginFileDraftServiceBase, DraftsIdService):
+    """Read, update, and delete a file draft within its parent plugin."""
+
+
+class PluginFileIdDraftService(PluginFileDraftServiceBase, ResourceDraftService):
+    """Manage a modification draft for a plugin file."""
 
 
 class PluginSnapshotsService(ServiceContextService):

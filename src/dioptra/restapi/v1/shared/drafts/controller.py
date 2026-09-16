@@ -381,11 +381,13 @@ def generate_resource_id_draft_endpoint(
 def generate_nested_resource_drafts_endpoint(
     api: Namespace,
     resource_type: EntityType,
-    base_resource_type: EntityType,
     resource_route: str,
     base_resource_route: str,
     request_schema: Type[Schema],
-) -> Resource:
+    service_type: type[DraftsService],
+    response_schema: type[Schema],
+    page_schema: type[Schema],
+) -> type[Resource]:
     """
     Generates an Resource class for creating and retrieving Drafts
 
@@ -395,6 +397,9 @@ def generate_nested_resource_drafts_endpoint(
         resource_route: The route of the nested resource
         base_resource_route: The route of the base resource
         request_schema: The request schema type
+        service_type: The parent-scoped draft collection service.
+        response_schema: Draft envelope schema with a typed resource payload.
+        page_schema: The paged draft response schema.
 
     Returns:
         The generated Resource class
@@ -415,19 +420,16 @@ def generate_nested_resource_drafts_endpoint(
         @inject
         def __init__(
             self,
-            draft_service: ClassAssistedBuilder[ResourceDraftsService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._draft_service = draft_service.build(
-                resource_type=resource_type,
-                base_resource_type=base_resource_type,
-            )
+            self._draft_service = injector.get(service_type)
             super().__init__(*args, **kwargs)
 
         @login_required
         @accepts(query_params_schema=DraftGetQueryParameters, api=api)
-        @responds(schema=DraftPageSchema, api=api)
+        @responds(schema=page_schema, api=api)
         def get(self, id: int):
             """Gets the Drafts for the resource."""
             log = LOGGER.new(
@@ -450,10 +452,8 @@ def generate_nested_resource_drafts_endpoint(
             )
             return utils.build_paging_envelope(
                 f"{base_resource_route}/{id}/{resource_route}/drafts",
-                build_fn=partial(
-                    utils.build_resource_draft, draft_schema=request_schema
-                ),
-                data=drafts,
+                build_fn=self._draft_service.build_response,
+                data=list(drafts),
                 group_id=group_id,
                 query=None,
                 draft_type=draft_type,
@@ -467,7 +467,7 @@ def generate_nested_resource_drafts_endpoint(
 
         @login_required
         @accepts(schema=request_schema, model_name=model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def post(self, id: int):
             """Creates a Draft for the resource."""
             log = LOGGER.new(
@@ -475,7 +475,7 @@ def generate_nested_resource_drafts_endpoint(
             )
             parsed_obj = request.parsed_obj  # type: ignore
             draft = self._draft_service.create(id, parsed_obj, log=log)
-            return utils.build_resource_draft(draft, draft_schema=request_schema)
+            return self._draft_service.build_response(draft)
 
     return ResourceDraftsEndpoint
 
@@ -485,7 +485,9 @@ def generate_nested_resource_drafts_id_endpoint(
     resource_type: EntityType,
     resource_route: str,
     request_schema: Type[Schema],
-) -> Resource:
+    service_type: type[DraftsIdService],
+    response_schema: type[Schema],
+) -> type[Resource]:
     """
     Generates an Resource class for modifying and deleting Drafts
 
@@ -494,6 +496,8 @@ def generate_nested_resource_drafts_id_endpoint(
         resource_type: The type of the resource
         resource_route: The route of the resource
         request_schema: The request schema type
+        service_type: The parent-scoped draft detail service.
+        response_schema: Draft envelope schema with a typed resource payload.
 
     Returns:
         The generated Resource class
@@ -515,40 +519,36 @@ def generate_nested_resource_drafts_id_endpoint(
         @inject
         def __init__(
             self,
-            draft_id_service: ClassAssistedBuilder[ResourceDraftsIdService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._draft_id_service = draft_id_service.build(resource_type=resource_type)
+            self._draft_id_service = injector.get(service_type)
             super().__init__(*args, **kwargs)
 
         @login_required
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def get(self, id: int, draftId: int):
             """Gets a Draft for the resource."""
             log = LOGGER.new(
                 request_id=str(uuid.uuid4()), resource="Draft", request_type="GET"
             )
-            draft = self._draft_id_service.get(
-                draftId, error_if_not_found=True, log=log
-            )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), draft_schema=request_schema
-            )
+            draft = self._draft_id_service.get(draftId, base_resource_id=id, log=log)
+            return self._draft_id_service.build_response(draft)
 
         @login_required
         @accepts(schema=request_schema, model_name=model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def put(self, id: int, draftId: int):
             """Modifies a Draft for the resource."""
             log = LOGGER.new(
                 request_id=str(uuid.uuid4()), resource="Draft", request_type="POST"
             )
             parsed_obj = request.parsed_obj  # type: ignore
-            draft = self._draft_id_service.modify(draftId, payload=parsed_obj, log=log)
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), draft_schema=request_schema
+            draft = self._draft_id_service.modify(
+                draftId, payload=parsed_obj, base_resource_id=id, log=log
             )
+            return self._draft_id_service.build_response(draft)
 
         @login_required
         @responds(schema=IdStatusResponseSchema, api=api)
@@ -557,7 +557,7 @@ def generate_nested_resource_drafts_id_endpoint(
             log = LOGGER.new(
                 request_id=str(uuid.uuid4()), resource="Draft", request_type="DELETE"
             )
-            return self._draft_id_service.delete(draftId, log=log)
+            return self._draft_id_service.delete(draftId, base_resource_id=id, log=log)
 
     return ResourcesDraftsIdEndpoint
 
@@ -565,10 +565,11 @@ def generate_nested_resource_drafts_id_endpoint(
 def generate_nested_resource_id_draft_endpoint(
     api: Namespace,
     resource_type: EntityType,
-    base_resource_type: EntityType,
     resource_route: str,
     request_schema: Type[Schema],
-) -> Resource:
+    service_type: type[ResourceDraftService],
+    response_schema: type[Schema],
+) -> type[Resource]:
     """
     Generates an Resource class for managing the Draft of an existing resource.
 
@@ -577,6 +578,8 @@ def generate_nested_resource_id_draft_endpoint(
         resource_type: The type of the resource
         resource_route: The route of the resource
         request_schema: The request schema type
+        service_type: The parent-scoped modification-draft service.
+        response_schema: Draft envelope schema with a typed resource payload.
 
     Returns:
         The generated Resource class
@@ -608,18 +611,15 @@ def generate_nested_resource_id_draft_endpoint(
         @inject
         def __init__(
             self,
-            id_draft_service: ClassAssistedBuilder[ResourceIdDraftService],
+            injector: Injector,
             *args,
             **kwargs,
         ) -> None:
-            self._id_draft_service = id_draft_service.build(
-                resource_type=resource_type,
-                base_resource_type=base_resource_type,
-            )
+            self._id_draft_service = injector.get(service_type)
             super().__init__(*args, **kwargs)
 
         @login_required
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def get(self, id: int, **kwargs):
             """Gets the Draft for this resource."""
             log = LOGGER.new(
@@ -636,15 +636,13 @@ def generate_nested_resource_id_draft_endpoint(
                 )
 
             draft, num_other_drafts = self._id_draft_service.get(
-                kwargs[resource_id], error_if_not_found=True, log=log
+                kwargs[resource_id], base_resource_id=id, log=log
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema, num_other_drafts
-            )
+            return self._id_draft_service.build_response(draft, num_other_drafts)
 
         @login_required
         @accepts(schema=request_schema, model_name="Create" + model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def post(self, id: int, **kwargs):
             """Creates a Draft for this resource."""
             log = LOGGER.new(
@@ -664,13 +662,11 @@ def generate_nested_resource_id_draft_endpoint(
             draft, num_other_drafts = self._id_draft_service.create(
                 kwargs[resource_id], base_resource_id=id, payload=parsed_obj, log=log
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema, num_other_drafts
-            )
+            return self._id_draft_service.build_response(draft, num_other_drafts)
 
         @login_required
         @accepts(schema=ModifyDraftSchema, model_name="Modify" + model_name, api=api)
-        @responds(schema=DraftSchema, api=api)
+        @responds(schema=response_schema, api=api)
         def put(self, id: int, **kwargs):
             """Modifies the Draft for this resource."""
             log = LOGGER.new(
@@ -690,12 +686,10 @@ def generate_nested_resource_id_draft_endpoint(
             draft, num_other_drafts = self._id_draft_service.modify(
                 kwargs[resource_id],
                 payload=parsed_obj,
-                error_if_not_found=True,
+                base_resource_id=id,
                 log=log,
             )
-            return utils.build_resource_draft(
-                cast(models.DraftResource, draft), request_schema, num_other_drafts
-            )
+            return self._id_draft_service.build_response(draft, num_other_drafts)
 
         @login_required
         @responds(schema=IdStatusResponseSchema, api=api)
@@ -714,6 +708,8 @@ def generate_nested_resource_id_draft_endpoint(
                     f"{list(unexpected_kwargs.keys())}"
                 )
 
-            return self._id_draft_service.delete(kwargs[resource_id], log=log)
+            return self._id_draft_service.delete(
+                kwargs[resource_id], base_resource_id=id, log=log
+            )
 
     return ResourcesIdDraftEndpoint

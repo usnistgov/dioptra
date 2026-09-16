@@ -355,6 +355,21 @@ class PluginFileSchema(PluginFileMutableFieldsSchema, PluginFileBaseSchema):  # 
     )
 
 
+PluginFileDraftResponseSchema, PluginFileDraftPageSchema = (
+    generate_draft_response_schemas(
+        PluginFileSchema,
+        payload_fields=(
+            "filename",
+            "contents",
+            "description",
+            "tasks",
+            "plugin",
+            "group",
+        ),
+    )
+)
+
+
 class PluginFilePageSchema(BasePageSchema):
     """The paged schema for the data stored in a PluginFile resource."""
 
