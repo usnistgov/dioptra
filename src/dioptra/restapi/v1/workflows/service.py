@@ -1235,6 +1235,9 @@ class DraftCommitService(object):
                 "The server could not commit the draft. Contact the administrator."
             ) from error
 
+        if draft.resource_type == EntityType.ML_MODEL.db_table_name:
+            raise DioptraError("Draft publishing is no longer supported for models.")
+
         if draft.payload["resource_id"] is None:
             resource_ids = (
                 [draft.payload["base_resource_id"]]

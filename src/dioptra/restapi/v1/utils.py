@@ -19,8 +19,6 @@
 from typing import Any, Callable, Final, Iterable, Optional, TypedDict, cast
 from urllib.parse import urlencode, urlunparse
 
-from marshmallow import Schema
-
 from dioptra.restapi import errors
 from dioptra.restapi.db import models
 from dioptra.restapi.routes import V1_ROOT
@@ -1278,29 +1276,6 @@ def build_plugin_parameter_type(
         data["has_draft"] = has_draft
 
     return data
-
-
-def build_resource_draft(
-    draft: models.DraftResource,
-    draft_schema: type[Schema] | Schema,
-    num_other_drafts: int | None = None,
-) -> dict[str, Any]:
-    """Build a Draft response dictionary for a resource.
-
-    Args:
-        draft: The Draft object to convert into a Draft response dictionary.
-
-    Returns:
-        The Draft response dictionary.
-    """
-
-    if isinstance(draft_schema, Schema):
-        schema = draft_schema
-    else:
-        schema = draft_schema()
-    payload = schema.dump(draft.payload["resource_data"])
-
-    return build_draft_envelope(draft, payload, num_other_drafts)
 
 
 def build_draft_envelope(

@@ -21,7 +21,7 @@ from typing import Any, Final, cast
 import structlog
 from flask_login import current_user
 from injector import inject
-from sqlalchemy import Integer, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 from structlog.stdlib import BoundLogger
 
@@ -57,75 +57,6 @@ MODEL_SORTABLE_FIELDS: Final[dict[str, Any]] = {
     "lastModifiedOn": models.Resource.last_modified_on,
     "description": models.MlModel.description,
 }
-
-
-def _require_model_snapshot_resource(resource_id: int) -> None:
-    """Preserve resource validation for the deprecated model snapshot routes."""
-    resource = db.session.scalar(
-        select(models.Resource).filter_by(
-            resource_id=resource_id, resource_type=EntityType.ML_MODEL.db_table_name
-        )
-    )
-    if resource is None:
-        raise EntityDoesNotExistError(EntityType.ML_MODEL, resource_id=resource_id)
-
-
-class ModelSnapshotsService:
-    """Legacy model history, isolated from the repository-backed snapshot services."""
-
-    def get(
-        self,
-        resource_id: int,
-        search_string: str,
-        page_index: int,
-        page_length: int,
-        **kwargs,
-    ) -> tuple[list[dict[str, Any]], int]:
-        _require_model_snapshot_resource(resource_id)
-        filters = [models.Resource.resource_id == resource_id]
-        if search_string:
-            filters.append(
-                construct_sql_query_filters(search_string, MODEL_SEARCHABLE_FIELDS)
-            )
-        count = db.session.scalar(
-            select(func.count(models.MlModel.resource_id))
-            .join(models.Resource)
-            .where(*filters)
-        )
-        if count is None:
-            raise BackendDatabaseError
-        if count == 0:
-            return [], count
-        stmt = (
-            select(models.MlModel)
-            .join(models.Resource)
-            .where(*filters)
-            .order_by(models.MlModel.created_on)
-            .offset(page_index)
-            .limit(page_length)
-        )
-        return [
-            {"ml_model": snapshot, "has_draft": None}
-            for snapshot in db.session.scalars(stmt).unique()
-        ], count
-
-
-class ModelSnapshotsIdService:
-    """Legacy model snapshot detail with its existing response representation."""
-
-    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> dict[str, Any]:
-        _require_model_snapshot_resource(resource_id)
-        snapshot = db.session.scalar(
-            select(models.MlModel)
-            .join(models.Resource)
-            .where(
-                models.ResourceSnapshot.resource_snapshot_id == snapshot_id,
-                models.Resource.resource_id == resource_id,
-            )
-        )
-        if snapshot is None:
-            raise EntityDoesNotExistError(EntityType.ML_MODEL, snapshot_id=snapshot_id)
-        return {"ml_model": snapshot, "has_draft": None}
 
 
 class ModelService(object):
@@ -350,21 +281,6 @@ class ModelService(object):
         for model_version in model_versions:
             models_dict[model_version.model_id]["version"] = model_version
 
-        drafts_stmt = select(
-            models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-        ).where(
-            models.DraftResource.payload["resource_id"]
-            .as_string()
-            .cast(Integer)
-            .in_(
-                tuple(model["ml_model"].resource_id for model in models_dict.values())
-            ),
-            models.DraftResource.user_id == current_user.user_id,
-        )
-        resource_id: int
-        for resource_id in db.session.scalars(drafts_stmt):
-            models_dict[resource_id]["has_draft"] = True
-
         return list(models_dict.values()), total_num_ml_models
 
 
@@ -440,20 +356,8 @@ class ModelIdService(object):
         )
         latest_version = db.session.scalar(latest_ml_model_version_stmt)
 
-        drafts_stmt = (
-            select(models.DraftResource.draft_resource_id)
-            .where(
-                models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-                == ml_model.resource_id,
-                models.DraftResource.user_id == current_user.user_id,
-            )
-            .exists()
-            .select()
-        )
-        has_draft = db.session.scalar(drafts_stmt)
-
         return utils.ModelWithVersionDict(
-            ml_model=ml_model, version=latest_version, has_draft=has_draft
+            ml_model=ml_model, version=latest_version, has_draft=False
         )
 
     def modify(
@@ -722,23 +626,9 @@ class ModelIdVersionsService(object):
             .limit(page_length)
         )
 
-        drafts_stmt = (
-            select(
-                models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-            )
-            .where(
-                models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-                == model_id,
-                models.DraftResource.user_id == current_user.user_id,
-            )
-            .exists()
-            .select()
-        )
-        has_draft = db.session.scalar(drafts_stmt)
-
         return [
             utils.ModelWithVersionDict(
-                ml_model=ml_model, version=version, has_draft=has_draft
+                ml_model=ml_model, version=version, has_draft=False
             )
             for version in db.session.scalars(latest_model_versions_stmt).unique().all()
         ], total_num_model_versions

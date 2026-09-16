@@ -122,6 +122,10 @@ Models
 
 Model management operations.
 
+Models support CRUD, tags, and numbered versions. Model drafts and public
+snapshot-history endpoints are no longer supported. Numbered versions remain
+available under ``/api/v1/models/{id}/versions``.
+
 Endpoints
 ^^^^^^^^^
 

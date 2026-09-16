@@ -1457,7 +1457,6 @@ def test_manage_existing_entrypoint_draft(
 
     # Expected responses
     draft_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": entrypoint["group"]["id"],
         "resource_id": entrypoint["id"],
@@ -1476,7 +1475,6 @@ def test_manage_existing_entrypoint_draft(
         },
     }
     draft_mod_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": entrypoint["group"]["id"],
         "resource_id": entrypoint["id"],
@@ -1629,7 +1627,6 @@ def test_manage_new_entrypoint_drafts(
         for queue in (registered_queues["queue1"], registered_queues["queue3"])
     ]
     draft1_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": {
@@ -1645,7 +1642,6 @@ def test_manage_new_entrypoint_drafts(
         },
     }
     draft2_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": {
@@ -1661,7 +1657,6 @@ def test_manage_new_entrypoint_drafts(
         },
     }
     draft1_mod_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": {

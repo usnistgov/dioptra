@@ -29,27 +29,8 @@ from dioptra.restapi.v1.schemas import (
 )
 
 
-class DraftRefSchema(Schema):
-    """The reference schema for the data stored in a Draft."""
-
-    id = fields.Integer(
-        attribute="id",
-        metadata={"description": "ID for the Draft."},
-        dump_only=True,
-    )
-    resourceType = fields.String(
-        attribute="resource_type",
-        metadata={"description": "The resource type of the Draft."},
-    )
-    url = fields.Url(
-        attribute="url",
-        metadata={"description": "URL for accessing the full Draft."},
-        relative=True,
-    )
-
-
-class DraftSchema(Schema):
-    """A base schema for a draft of a resource."""
+class DraftEnvelopeSchema(Schema):
+    """Metadata shared by typed resource draft responses."""
 
     from dioptra.restapi.v1.groups.schema import GroupRefSchema
     from dioptra.restapi.v1.users.schema import UserRefSchema
@@ -69,11 +50,6 @@ class DraftSchema(Schema):
         UserRefSchema,
         attribute="user",
         metadata={"description": "User that created the draft resource."},
-        dump_only=True,
-    )
-    payload = fields.Dict(
-        attribute="payload",
-        metadata={"description": "The contents of the draft resource."},
         dump_only=True,
     )
     createdOn = fields.DateTime(
@@ -139,7 +115,7 @@ def generate_draft_response_schemas(
     payload_schema = Schema.from_dict(selected_fields, name=f"{name}DraftPayloadSchema")
     response_schema = type(
         f"{name}DraftResponseSchema",
-        (DraftSchema,),
+        (DraftEnvelopeSchema,),
         {"payload": fields.Nested(payload_schema, dump_only=True)},
     )
     page_schema = type(
@@ -154,16 +130,6 @@ class ModifyDraftBaseSchema(Schema):
     resourceSnapshot = fields.Integer(
         attribute="resource_snapshot_id",
         metadata={"description": "ID of the resource snapshot this draft modifies."},
-    )
-
-
-class DraftPageSchema(BasePageSchema):
-    """The paged schema for the data stored in a Draft."""
-
-    data = fields.Nested(
-        DraftSchema,
-        many=True,
-        metadata={"description": "List of Drafts in the current page."},
     )
 
 

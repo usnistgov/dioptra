@@ -14,7 +14,7 @@
 #
 # ACCESS THE FULL CC BY 4.0 LICENSE HERE:
 # https://creativecommons.org/licenses/by/4.0/legalcode
-from typing import Any, ClassVar, Final, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 from .base import (
     CollectionClient,
@@ -22,15 +22,7 @@ from .base import (
     DioptraSession,
     SubCollectionClient,
 )
-from .drafts import (
-    ModifyResourceDraftsSubCollectionClient,
-    NewResourceDraftsSubCollectionClient,
-    make_draft_fields_validator,
-)
-from .snapshots import SnapshotsSubCollectionClient
 from .tags import TagsSubCollectionClient
-
-DRAFT_FIELDS: Final[set[str]] = {"name", "description"}
 
 T = TypeVar("T")
 
@@ -172,6 +164,9 @@ class ModelVersionsSubCollectionClient(SubCollectionClient[T]):
 class ModelsCollectionClient(CollectionClient[T]):
     """The client for managing Dioptra's /models collection.
 
+    Models support CRUD, tags, and numbered versions. Drafts and public snapshot
+    history are not supported.
+
     Attributes:
         name: The name of the collection.
     """
@@ -185,109 +180,10 @@ class ModelsCollectionClient(CollectionClient[T]):
             session: The Dioptra API session object.
         """
         super().__init__(session)
-        self._new_resource_drafts = NewResourceDraftsSubCollectionClient[T](
-            session=session,
-            validate_fields_fn=make_draft_fields_validator(
-                draft_fields=DRAFT_FIELDS,
-                resource_name=self.name,
-            ),
-            root_collection=self,
-        )
-        self._modify_resource_drafts = ModifyResourceDraftsSubCollectionClient[T](
-            session=session,
-            validate_fields_fn=make_draft_fields_validator(
-                draft_fields=DRAFT_FIELDS,
-                resource_name=self.name,
-            ),
-            root_collection=self,
-        )
-        self._snapshots = SnapshotsSubCollectionClient[T](
-            session=session, root_collection=self
-        )
         self._tags = TagsSubCollectionClient[T](session=session, root_collection=self)
         self._versions = ModelVersionsSubCollectionClient[T](
             session=session, root_collection=self
         )
-
-    @property
-    def new_resource_drafts(self) -> NewResourceDraftsSubCollectionClient[T]:
-        """The client for managing the new model drafts sub-collection.
-
-        Each client method in the sub-collection accepts an arbitrary number of
-        positional arguments called ``*resource_ids``. These are the parent resource ids
-        that own the new model drafts sub-collection. Below are examples of how
-        HTTP requests to this sub-collection translate into method calls for an active
-        Python Dioptra Python client called ``client``::
-
-            # GET /api/v1/models/drafts
-            client.models.new_resource_drafts.get()
-
-            # GET /api/v1/models/drafts/1
-            client.models.new_resource_drafts.get_by_id(draft_id=1)
-
-            # PUT /api/v1/models/drafts/1
-            client.models.new_resource_drafts.modify(
-                draft_id=1, name="new-name", description="new-description"
-            )
-
-            # POST /api/v1/models/drafts
-            client.models.new_resource_drafts.create(
-                group_id=1, name="name", description="description"
-            )
-
-            # DELETE /api/v1/models/drafts/1
-            client.models.new_resource_drafts.delete(draft_id=1)
-        """
-        return self._new_resource_drafts
-
-    @property
-    def modify_resource_drafts(self) -> ModifyResourceDraftsSubCollectionClient[T]:
-        """The client for managing the model modification drafts sub-collection.
-
-        Each client method in the sub-collection accepts an arbitrary number of
-        positional arguments called ``*resource_ids``. These are the parent resource ids
-        that own the model modification drafts sub-collection. Below are examples of how
-        HTTP requests to this sub-collection translate into method calls for an active
-        Python Dioptra Python client called ``client``::
-
-            # GET /api/v1/models/1/draft
-            client.models.modify_resource_drafts.get_by_id(1)
-
-            # PUT /api/v1/models/1/draft
-            client.models.modify_resource_drafts.modify(
-                1,
-                resource_snapshot_id=1,
-                name="new-name",
-                description="new-description",
-            )
-
-            # POST /api/v1/models/1/draft
-            client.models.modify_resource_drafts.create(
-                1, name="name", description="description"
-            )
-
-            # DELETE /api/v1/models/1/draft
-            client.models.modify_resource_drafts.delete(1)
-        """
-        return self._modify_resource_drafts
-
-    @property
-    def snapshots(self) -> SnapshotsSubCollectionClient[T]:
-        """The client for retrieving model resource snapshots.
-
-        Each client method in the sub-collection accepts an arbitrary number of
-        positional arguments called ``*resource_ids``. These are the parent resource ids
-        that own the model snapshots sub-collection. Below are examples of how HTTP
-        requests to this sub-collection translate into method calls for an active Python
-        Dioptra Python client called ``client``::
-
-            # GET /api/v1/models/1/snapshots
-            client.models.snapshots.get(1)
-
-            # GET /api/v1/models/1/snapshots/2
-            client.models.snapshots.get_by_id(1, snapshot_id=2)
-        """
-        return self._snapshots
 
     @property
     def tags(self) -> TagsSubCollectionClient[T]:

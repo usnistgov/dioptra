@@ -337,13 +337,7 @@ def run_resource_snapshots_tests(
     *resource_ids: str | int,
     resource_to_rename: dict[str, Any],
     modified_resource: dict[str, Any],
-    include_has_draft: bool = True,
 ):
-    # Deprecated model snapshots retain their legacy response without hasDraft.
-    if not include_has_draft:
-        modified_resource.pop("hasDraft")
-        resource_to_rename.pop("hasDraft")
-
     # Modify the first resource snapshot fields since a second snapshot was created
     resource_to_rename["latestSnapshot"] = False
     resource_to_rename["lastModifiedOn"] = modified_resource["lastModifiedOn"]

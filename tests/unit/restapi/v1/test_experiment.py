@@ -987,7 +987,6 @@ def test_manage_existing_experiment_draft(
         for entrypoint in registered_entrypoints.values()
     }
     draft_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": experiment["group"]["id"],
         "resource_id": experiment["id"],
@@ -999,7 +998,6 @@ def test_manage_existing_experiment_draft(
         },
     }
     draft_mod_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": experiment["group"]["id"],
         "resource_id": experiment["id"],
@@ -1076,7 +1074,6 @@ def test_manage_new_experiment_drafts(
         for entrypoint in registered_entrypoints.values()
     }
     draft1_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": {
@@ -1087,7 +1084,6 @@ def test_manage_new_experiment_drafts(
         },
     }
     draft2_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": {
@@ -1098,7 +1094,6 @@ def test_manage_new_experiment_drafts(
         },
     }
     draft1_mod_expected = {
-        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": draft1_mod,
