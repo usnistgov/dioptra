@@ -63,6 +63,8 @@ from dioptra.restapi.v1.shared.tags.controller import (
 )
 
 from .schema import (
+    ExperimentDraftPageSchema,
+    ExperimentDraftResponseSchema,
     ExperimentDraftSchema,
     ExperimentGetQueryParameters,
     ExperimentMetricsGetQueryParameters,
@@ -71,6 +73,9 @@ from .schema import (
     ExperimentSchema,
 )
 from .service import (
+    ExperimentDraftsIdService,
+    ExperimentDraftsService,
+    ExperimentIdDraftService,
     ExperimentIdEntrypointsIdService,
     ExperimentIdEntrypointsService,
     ExperimentIdService,
@@ -634,16 +639,23 @@ ExperimentDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.EXPERIMENT,
     route_prefix=V1_EXPERIMENTS_ROUTE,
     request_schema=ExperimentDraftSchema,
+    service_type=ExperimentDraftsService,
+    response_schema=ExperimentDraftResponseSchema,
+    page_schema=ExperimentDraftPageSchema,
 )
 ExperimentDraftIdResource = generate_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.EXPERIMENT,
     request_schema=ExperimentDraftSchema(exclude=["groupId"]),
+    service_type=ExperimentDraftsIdService,
+    response_schema=ExperimentDraftResponseSchema,
 )
 ExperimentIdDraftResource = generate_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.EXPERIMENT,
     request_schema=ExperimentDraftSchema(exclude=["groupId"]),
+    service_type=ExperimentIdDraftService,
+    response_schema=ExperimentDraftResponseSchema,
 )
 
 ExperimentSnapshotsResource = generate_resource_snapshots_endpoint(

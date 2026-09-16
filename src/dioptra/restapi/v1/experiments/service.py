@@ -29,6 +29,12 @@ from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.service_context import ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
+)
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -64,6 +70,50 @@ def _experiment_response_data(
         )
         for experiment in experiments
     ]
+
+
+class ExperimentDraftServiceBase(DraftServiceBase):
+    """Form-ready experiment content and entrypoint selections for drafts."""
+
+    resource_type = EntityType.EXPERIMENT
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        data = draft.payload["resource_data"]
+        entrypoint_ids = data.get("entrypoint_ids") or []
+        references = {
+            entrypoint.resource_id: utils.build_entrypoint_ref(entrypoint)
+            for entrypoint in self._uow.entrypoint_repo.get(
+                set(entrypoint_ids), DeletionPolicy.ANY
+            )
+        }
+        return {
+            "name": data["name"],
+            "description": data.get("description"),
+            "group": utils.build_group_ref(draft.target_owner),
+            # Keep selection order and unresolved IDs without changing stored data.
+            "entrypoints": [
+                references.get(
+                    entrypoint_id,
+                    {
+                        "id": entrypoint_id,
+                        "url": utils.build_url(f"{utils.ENTRYPOINTS}/{entrypoint_id}"),
+                    },
+                )
+                for entrypoint_id in entrypoint_ids
+            ],
+        }
+
+
+class ExperimentDraftsService(ExperimentDraftServiceBase, DraftsService):
+    """List and create experiment drafts."""
+
+
+class ExperimentDraftsIdService(ExperimentDraftServiceBase, DraftsIdService):
+    """Read, update, and delete experiment drafts by draft ID."""
+
+
+class ExperimentIdDraftService(ExperimentDraftServiceBase, ResourceDraftService):
+    """Manage the current user's modification draft for an experiment."""
 
 
 class ExperimentSnapshotsService(ServiceContextService):

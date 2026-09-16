@@ -976,21 +976,39 @@ def test_manage_existing_experiment_draft(
     }
 
     # Expected responses
+    entrypoint_refs = {
+        entrypoint["id"]: {
+            "id": entrypoint["id"],
+            "name": entrypoint["name"],
+            "group": entrypoint["group"],
+            "deleted": entrypoint["deleted"],
+            "url": f"/api/v1/entrypoints/{entrypoint['id']}",
+        }
+        for entrypoint in registered_entrypoints.values()
+    }
     draft_expected = {
+        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": experiment["group"]["id"],
         "resource_id": experiment["id"],
         "resource_snapshot_id": experiment["snapshot"],
         "num_other_drafts": 0,
-        "payload": draft,
+        "payload": {
+            **draft,
+            "entrypoints": [entrypoint_refs[id_] for id_ in draft["entrypoints"]],
+        },
     }
     draft_mod_expected = {
+        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": experiment["group"]["id"],
         "resource_id": experiment["id"],
         "resource_snapshot_id": experiment["snapshot"],
         "num_other_drafts": 0,
-        "payload": draft_mod,
+        "payload": {
+            **draft_mod,
+            "entrypoints": [entrypoint_refs[id_] for id_ in draft_mod["entrypoints"]],
+        },
     }
 
     # Run routine: existing resource drafts tests
@@ -1047,17 +1065,40 @@ def test_manage_new_experiment_drafts(
     draft1_mod = {"name": "draft1", "description": "new description", "entrypoints": []}
 
     # Expected responses
+    entrypoint_refs = {
+        entrypoint["id"]: {
+            "id": entrypoint["id"],
+            "name": entrypoint["name"],
+            "group": entrypoint["group"],
+            "deleted": entrypoint["deleted"],
+            "url": f"/api/v1/entrypoints/{entrypoint['id']}",
+        }
+        for entrypoint in registered_entrypoints.values()
+    }
     draft1_expected = {
+        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
-        "payload": drafts["draft1"],
+        "payload": {
+            **drafts["draft1"],
+            "entrypoints": [
+                entrypoint_refs[id_] for id_ in drafts["draft1"]["entrypoints"]
+            ],
+        },
     }
     draft2_expected = {
+        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
-        "payload": drafts["draft2"],
+        "payload": {
+            **drafts["draft2"],
+            "entrypoints": [
+                entrypoint_refs[id_] for id_ in drafts["draft2"]["entrypoints"]
+            ],
+        },
     }
     draft1_mod_expected = {
+        "form_payload": True,
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": draft1_mod,
