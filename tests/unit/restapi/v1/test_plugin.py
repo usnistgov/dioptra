@@ -1582,6 +1582,7 @@ def test_manage_existing_plugin_draft(
         "resource_snapshot_id": plugin["snapshot"],
         "num_other_drafts": 0,
         "payload": draft,
+        "form_payload": True,
     }
     draft_mod_expected = {
         "user_id": auth_account["id"],
@@ -1590,6 +1591,7 @@ def test_manage_existing_plugin_draft(
         "resource_snapshot_id": plugin["snapshot"],
         "num_other_drafts": 0,
         "payload": draft_mod,
+        "form_payload": True,
     }
 
     # Run routine: existing resource drafts tests
@@ -1638,16 +1640,19 @@ def test_manage_new_plugin_drafts(
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": drafts["draft1"],
+        "form_payload": True,
     }
     draft2_expected = {
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": drafts["draft2"],
+        "form_payload": True,
     }
     draft1_mod_expected = {
         "user_id": auth_account["id"],
         "group_id": group_id,
         "payload": draft1_mod,
+        "form_payload": True,
     }
 
     # Run routine: new resource drafts tests

@@ -34,6 +34,12 @@ from dioptra.restapi.errors import (
 from dioptra.restapi.service_context import ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
+)
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -71,6 +77,31 @@ def _plugin_file_response_data(
         )
         for file in files
     ]
+
+
+class PluginDraftServiceBase(DraftServiceBase):
+    """Form-ready plugin projection shared by the three draft endpoints."""
+
+    resource_type = EntityType.PLUGIN
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        return {
+            "name": draft.payload["resource_data"]["name"],
+            "description": draft.payload["resource_data"].get("description"),
+            "group": utils.build_group_ref(draft.target_owner),
+        }
+
+
+class PluginDraftsService(PluginDraftServiceBase, DraftsService):
+    """List and create plugin drafts."""
+
+
+class PluginDraftsIdService(PluginDraftServiceBase, DraftsIdService):
+    """Read, update, and delete plugin drafts by draft ID."""
+
+
+class PluginIdDraftService(PluginDraftServiceBase, ResourceDraftService):
+    """Manage the current user's modification draft for a plugin."""
 
 
 class PluginSnapshotsService(ServiceContextService):

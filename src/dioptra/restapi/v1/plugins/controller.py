@@ -57,6 +57,8 @@ from dioptra.restapi.v1.shared.tags.controller import (
 )
 
 from .schema import (
+    PluginDraftPageSchema,
+    PluginDraftResponseSchema,
     PluginFileGetQueryParameters,
     PluginFileMutableFieldsSchema,
     PluginFilePageSchema,
@@ -67,8 +69,11 @@ from .schema import (
     PluginSchema,
 )
 from .service import (
+    PluginDraftsIdService,
+    PluginDraftsService,
     PluginFileSnapshotsIdService,
     PluginFileSnapshotsService,
+    PluginIdDraftService,
     PluginIdFileIdService,
     PluginIdFileService,
     PluginIdService,
@@ -476,16 +481,23 @@ PluginDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.PLUGIN,
     route_prefix=V1_PLUGINS_ROUTE,
     request_schema=PluginSchema,
+    service_type=PluginDraftsService,
+    response_schema=PluginDraftResponseSchema,
+    page_schema=PluginDraftPageSchema,
 )
 PluginDraftIdResource = generate_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.PLUGIN,
     request_schema=PluginMutableFieldsSchema,
+    service_type=PluginDraftsIdService,
+    response_schema=PluginDraftResponseSchema,
 )
 PluginIdDraftResource = generate_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.PLUGIN,
     request_schema=PluginMutableFieldsSchema,
+    service_type=PluginIdDraftService,
+    response_schema=PluginDraftResponseSchema,
 )
 
 PluginFileDraftResource = generate_nested_resource_drafts_endpoint(
