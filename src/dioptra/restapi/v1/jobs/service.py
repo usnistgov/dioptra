@@ -226,7 +226,9 @@ def _job_response_data(
     # Preserve every snapshot; key only the shared artifact context by resource ID.
     return [
         utils.JobDict(
-            job=job, artifacts=artifacts_by_job[job.resource_id], has_draft=False,
+            job=job,
+            artifacts=artifacts_by_job[job.resource_id],
+            has_draft=False,
             swap_task_names=_build_swap_task_name_lookup(
                 job, swaps_retrieval_service, log
             ),
@@ -240,7 +242,8 @@ class JobSnapshotsService(ServiceContextService):
 
     @inject
     def __init__(
-        self, context: ServiceContext,
+        self,
+        context: ServiceContext,
         swaps_retrieval_service: SwapsRetrievalService,
     ) -> None:
         super().__init__(context)
@@ -273,7 +276,8 @@ class JobSnapshotsIdService(ServiceContextService):
 
     @inject
     def __init__(
-        self, context: ServiceContext,
+        self,
+        context: ServiceContext,
         swaps_retrieval_service: SwapsRetrievalService,
     ) -> None:
         super().__init__(context)
@@ -285,9 +289,9 @@ class JobSnapshotsIdService(ServiceContextService):
         job = self._uow.job_repo.get_one_snapshot(
             resource_id, snapshot_id, DeletionPolicy.ANY
         )
-        return _job_response_data(
-            self._uow, [job], self._swaps_retrieval_service, log
-        )[0]
+        return _job_response_data(self._uow, [job], self._swaps_retrieval_service, log)[
+            0
+        ]
 
 
 def _create_job(
@@ -703,9 +707,9 @@ class JobIdService(ServiceContextService):
 
         job = self._uow.job_repo.get_one(job_id, DeletionPolicy.ANY)
 
-        return _job_response_data(
-            self._uow, [job], self._swaps_retrieval_service, log
-        )[0]
+        return _job_response_data(self._uow, [job], self._swaps_retrieval_service, log)[
+            0
+        ]
 
     def delete(self, job_id: int, **kwargs) -> dict[str, Any]:
         """Delete a job.

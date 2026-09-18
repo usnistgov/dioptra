@@ -87,9 +87,9 @@ from .service import (
     EntrypointIdService,
     EntrypointService,
     EntrypointSnapshotIdService,
-    SwapsRetrievalService,
     EntrypointSnapshotsIdService,
     EntrypointSnapshotsService,
+    SwapsRetrievalService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()

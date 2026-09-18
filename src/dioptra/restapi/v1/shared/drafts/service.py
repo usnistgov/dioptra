@@ -155,7 +155,7 @@ class DraftsIdService(DraftServiceBase):
         self, draft_id: int, *, base_resource_id: int | None = None, **kwargs
     ) -> models.DraftResource:
         draft = self._uow.drafts_repo.get_one(
-            draft_id, self.resource_type.db_table_name, current_user
+            draft_id, self.resource_type.db_table_name, creator=current_user
         )
         self.check_draft_parent(draft, base_resource_id)
         return draft
@@ -170,7 +170,7 @@ class DraftsIdService(DraftServiceBase):
     ) -> models.DraftResource:
         draft = self.get(draft_id, base_resource_id=base_resource_id)
         with self._uow():
-            self._uow.drafts_repo.update(draft, payload)
+            self._uow.drafts_repo.update(draft, payload, creator=current_user)
         return draft
 
     def delete(
@@ -178,7 +178,7 @@ class DraftsIdService(DraftServiceBase):
     ) -> dict[str, Any]:
         draft = self.get(draft_id, base_resource_id=base_resource_id)
         with self._uow():
-            self._uow.drafts_repo.delete(draft)
+            self._uow.drafts_repo.delete(draft, creator=current_user)
         return {"status": "Success", "id": [draft_id]}
 
 
@@ -244,7 +244,9 @@ class ResourceDraftService(DraftServiceBase):
                 provided_resource_snapshot_id=snapshot_id,
             )
         with self._uow():
-            self._uow.drafts_repo.update(draft, payload["resource_data"], snapshot_id)
+            self._uow.drafts_repo.update(
+                draft, payload["resource_data"], snapshot_id, creator=current_user
+            )
         return draft, count
 
     def delete(
@@ -253,5 +255,5 @@ class ResourceDraftService(DraftServiceBase):
         draft, _ = self.get(resource_id, base_resource_id=base_resource_id)
         draft_id = draft.draft_resource_id
         with self._uow():
-            self._uow.drafts_repo.delete(draft)
+            self._uow.drafts_repo.delete(draft, creator=current_user)
         return {"status": "Success", "id": [draft_id]}
