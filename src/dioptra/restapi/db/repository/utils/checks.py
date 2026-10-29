@@ -908,7 +908,9 @@ def assert_can_create_resource(
 
 
 def assert_can_create_snapshot(
-    session: CompatibleSession[S], snap: m.ResourceSnapshot, resource_type: EntityType
+    session: CompatibleSession[S],
+    snap: m.ResourceSnapshot,
+    resource_type: EntityType,
 ):
     """
     Check whether the given snapshot may be created, of an existing resource.
@@ -927,7 +929,8 @@ def assert_can_create_snapshot(
         EntityDoesNotExistError: if the resource or snapshot creator
             user does not exist, or if any child resource does not exist
         EntityDeletedError: if the resource is deleted, snapshot creator user
-            is deleted, or if all child resources exist but some are deleted
+            is deleted, or if all child resources exist
+            but some are deleted
         ReadOnlyLockError: if the resource exists and has a read-only lock
         UserNotInGroupError: if the snapshot creator user is not a member
             of the group who owns the resource
