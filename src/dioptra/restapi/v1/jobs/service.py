@@ -208,8 +208,6 @@ def _create_job(
 
     status = "queued"
 
-    uow.job_repo.assert_resources_registered(entrypoint_id, experiment_id, queue_id)
-
     experiment = uow.experiment_repo.get_one(experiment_id, DeletionPolicy.NOT_DELETED)
     queue = uow.queue_repo.get_one(queue_id, DeletionPolicy.NOT_DELETED)
 
