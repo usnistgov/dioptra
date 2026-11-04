@@ -44,7 +44,9 @@
 Custom exceptions used by PyPlugs for more helpful error messages
 """
 
-from .base import BasePyPlugsException
+
+class BasePyPlugsException(Exception):
+    """Base class for all PyPlugs exceptions."""
 
 
 class UnknownPackageError(BasePyPlugsException):

@@ -28,7 +28,6 @@ from dioptra.sdk.api.swappable_validation import (
     get_swap_graph_schema,
     get_swappable_json_schema_resources,
 )
-from dioptra.sdk.exceptions.task_engine import ValidationLimitError
 from dioptra.sdk.utilities import run_dioptra_job
 from dioptra.sdk.utilities.entrypoint_swaps import (
     check_duplicate_swap_names,
@@ -41,6 +40,7 @@ from dioptra.sdk.utilities.entrypoint_swaps import (
     validate_swaps_graph,
 )
 from dioptra.task_engine import type_validation_state
+from dioptra.task_engine.exceptions import ValidationLimitError
 from dioptra.task_engine.task_engine import EngineContext, _run_steps
 from dioptra.task_engine.util import step_get_plugin_short_name
 from dioptra.task_engine.validation import schema_validate

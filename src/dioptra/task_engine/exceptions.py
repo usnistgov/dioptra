@@ -19,7 +19,9 @@ from typing import Any, Optional
 
 import dioptra.task_engine.types
 
-from .base import BaseTaskEngineError
+
+class BaseTaskEngineError(Exception):
+    """Base class for all declarative task engine errors."""
 
 
 class StepError(BaseTaskEngineError):

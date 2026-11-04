@@ -16,7 +16,7 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 import enum
 
-from dioptra.sdk.exceptions.task_engine import ValidationLimitError
+from dioptra.task_engine.exceptions import ValidationLimitError
 
 
 class IssueSeverity(enum.Enum):

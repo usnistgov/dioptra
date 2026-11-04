@@ -25,12 +25,12 @@ from typing import Any
 
 import pytest
 
-from dioptra.sdk.exceptions.task_engine import ValidationLimitError
 from dioptra.sdk.utilities.entrypoint_swaps import (
     compile_swaps_config,
     render_swaps_config,
 )
 from dioptra.task_engine import type_validation
+from dioptra.task_engine.exceptions import ValidationLimitError
 from dioptra.task_engine.issues import IssueSeverity, IssueType
 from dioptra.task_engine.type_validation import check_types
 from dioptra.task_engine.type_validation_state import (

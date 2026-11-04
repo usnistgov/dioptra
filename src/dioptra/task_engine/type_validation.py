@@ -22,8 +22,8 @@ import functools
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Optional
 
-from dioptra.sdk.exceptions.task_engine import ValidationLimitError
 from dioptra.task_engine import type_registry, types, util
+from dioptra.task_engine.exceptions import ValidationLimitError
 from dioptra.task_engine.issues import (
     IssueSeverity,
     IssueType,

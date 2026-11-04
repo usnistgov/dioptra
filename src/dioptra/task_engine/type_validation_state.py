@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from itertools import chain
 from typing import Any, NoReturn
 
-from dioptra.sdk.exceptions.task_engine import ValidationLimitError
 from dioptra.task_engine import types
+from dioptra.task_engine.exceptions import ValidationLimitError
 
 
 @dataclass(frozen=True)
