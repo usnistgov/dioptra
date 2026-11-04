@@ -21,16 +21,18 @@ from typing import Any
 
 import structlog
 from flask_login import current_user
+from injector import inject
 from structlog.stdlib import BoundLogger
 
 import dioptra.restapi.db.repository.utils as repoutils
 from dioptra.restapi.db import models
 from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
+    DraftResourceModificationsCommitError,
     InconsistentBuiltinPluginParameterTypesError,
     PluginParameterTypeMatchesBuiltinTypeError,
 )
-from dioptra.restapi.service_context import ServiceContextService
+from dioptra.restapi.service_context import ServiceContext, ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.drafts.service import (
@@ -40,6 +42,9 @@ from dioptra.restapi.v1.shared.drafts.service import (
     ResourceDraftService,
 )
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
+from dioptra.restapi.v1.workflows.schema import (
+    ResourceImportResolveNameConflictsStrategy,
+)
 from dioptra.task_engine.type_registry import BUILTIN_TYPES
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -91,6 +96,115 @@ class PluginParameterTypeIdDraftService(
     PluginParameterTypeDraftServiceBase, ResourceDraftService
 ):
     """Manage the current user's modification draft for a parameter type."""
+
+
+class PluginParameterTypeDraftCommitService(ServiceContextService):
+    """Apply a parameter type draft using the normal resource write services."""
+
+    @inject
+    def __init__(
+        self,
+        context: ServiceContext,
+        create_service: "PluginParameterTypeService",
+        modify_service: "PluginParameterTypeIdService",
+    ) -> None:
+        super().__init__(context)
+        self._create_service = create_service
+        self._modify_service = modify_service
+
+    def commit_draft(
+        self, draft: models.DraftResource, **kwargs
+    ) -> models.PluginTaskParameterType:
+        """Check the saved base and apply the payload; the workflow deletes the draft."""
+        data = draft.payload["resource_data"]
+        with self._uow():
+            resource_id = draft.payload["resource_id"]
+            if resource_id is None:
+                result = self._create_service.create(
+                    name=data["name"],
+                    description=data.get("description"),
+                    structure=data.get("structure"),
+                    group_id=draft.group_id,
+                    **kwargs,
+                )
+            else:
+                current = self._uow.type_repo.get_one(
+                    resource_id, repoutils.DeletionPolicy.NOT_DELETED
+                )
+                base = self._uow.type_repo.get_one_snapshot(
+                    resource_id,
+                    draft.payload["resource_snapshot_id"],
+                    repoutils.DeletionPolicy.NOT_DELETED,
+                )
+                if base.resource_snapshot_id != current.resource_snapshot_id:
+                    raise DraftResourceModificationsCommitError(
+                        resource_type=draft.resource_type,
+                        resource_id=resource_id,
+                        draft=draft,
+                        base_snapshot=base,
+                        curr_snapshot=current,
+                    )
+                result = self._modify_service.modify(
+                    plugin_parameter_type_id=resource_id,
+                    name=data["name"],
+                    description=data.get("description"),
+                    structure=data.get("structure"),
+                    group_id=draft.group_id,
+                    **kwargs,
+                )
+        return result["plugin_task_parameter_type"]
+
+
+class PluginParameterTypeImportService(ServiceContextService):
+    """Apply one import definition using the normal resource write services."""
+
+    @inject
+    def __init__(
+        self,
+        context: ServiceContext,
+        create_service: "PluginParameterTypeService",
+        modify_service: "PluginParameterTypeIdService",
+        name_service: "PluginParameterTypeNameService",
+    ) -> None:
+        super().__init__(context)
+        self._create_service = create_service
+        self._modify_service = modify_service
+        self._name_service = name_service
+
+    def import_resource(
+        self,
+        definition: dict[str, Any],
+        group_id: int,
+        conflict_strategy: ResourceImportResolveNameConflictsStrategy,
+        **kwargs,
+    ) -> models.PluginTaskParameterType:
+        """Resolve name conflicts within the enclosing import transaction."""
+        with self._uow():
+            existing = None
+            if conflict_strategy != ResourceImportResolveNameConflictsStrategy.FAIL:
+                existing = self._name_service.get(
+                    definition["name"], group_id=group_id, **kwargs
+                )
+            fields = {
+                "name": definition["name"],
+                "description": definition.get("description"),
+                "structure": definition.get("structure"),
+                "group_id": group_id,
+            }
+            if (
+                existing
+                and conflict_strategy
+                == ResourceImportResolveNameConflictsStrategy.UPDATE
+            ):
+                result = self._modify_service.modify(
+                    plugin_parameter_type_id=existing.resource_id, **fields, **kwargs
+                )
+            else:
+                if existing:
+                    self._modify_service.delete(existing.resource_id, **kwargs)
+                    self._uow.session.flush()
+                result = self._create_service.create(**fields, **kwargs)
+        return result["plugin_task_parameter_type"]
 
 
 class PluginParameterTypeSnapshotsService(ServiceContextService):
