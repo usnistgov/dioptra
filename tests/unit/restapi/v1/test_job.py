@@ -2105,7 +2105,11 @@ def test_missing_artifact_task_marks_job_failed(
     client = MagicMock()
     logger = MagicMock()
     mlflow = MagicMock()
-    monkeypatch.setattr(run_dioptra_job, "_get_client", MagicMock(return_value=client))
+    monkeypatch.setattr(
+        run_dioptra_job,
+        "get_authenticated_worker_client",
+        MagicMock(return_value=client),
+    )
     monkeypatch.setattr(run_dioptra_job, "_validate_environment", MagicMock())
     monkeypatch.setattr(run_dioptra_job, "_unpack", MagicMock())
     monkeypatch.setattr(run_dioptra_job, "mlflow", mlflow)
