@@ -19,7 +19,7 @@
 from enum import Enum
 
 from flask import request
-from marshmallow import Schema, ValidationError, fields, validates_schema
+from marshmallow import Schema, ValidationError, fields, validate, validates_schema
 
 from dioptra.restapi.custom_schema_fields import FileUpload, MultiFileUpload
 from dioptra.restapi.v1.schemas import FileDownloadParametersSchema
@@ -41,28 +41,14 @@ class SignatureAnalysisSchema(Schema):
     )
 
 
-class SignatureAnalysisSignatureParamSchema(Schema):
-    name = fields.String(
-        attribute="name", metadata={"description": "The name of the parameter"}
-    )
-    type = fields.String(
-        attribute="type", metadata={"description": "The type of the parameter"}
-    )
-
-
-class SignatureAnalysisSignatureInputSchema(SignatureAnalysisSignatureParamSchema):
-    required = fields.Boolean(
-        attribute="required",
-        metadata={"description": "Whether this is a required parameter"},
-    )
-
-
-class SignatureAnalysisSignatureOutputSchema(SignatureAnalysisSignatureParamSchema):
-    pass
 
 
 class SignatureAnalysisSuggestedTypes(Schema):
-    # add proposed_type in next iteration
+    kind = fields.String(
+        attribute="kind",
+        metadata={"description": "Either 'missing' or 'proposed' depending on whether a type match was found."},
+        validate=validate.OneOf(["missing", "proposed"])
+    )
 
     name = fields.String(
         attribute="name",
@@ -75,6 +61,38 @@ class SignatureAnalysisSuggestedTypes(Schema):
             "description": "The annotation the suggestion is attempting to represent"
         },
     )
+
+    resourceIds = fields.List(
+        fields.Integer(),
+        attribute="resource_ids",
+        metadata={
+            "description": "A list of proposed matching type IDs"
+        }
+    )
+
+class SignatureAnalysisSignatureParamSchema(Schema):
+    name = fields.String(
+        attribute="name", metadata={"description": "The name of the parameter"}
+    )
+    type = fields.String(
+        attribute="type", metadata={"description": "The type of the parameter"}
+    )
+    suggestion = fields.Nested(
+        SignatureAnalysisSuggestedTypes,
+        attribute="suggestion",
+        metadata={"description": "Matches in the database for the type or proposed name if not found"}
+    )
+
+
+class SignatureAnalysisSignatureInputSchema(SignatureAnalysisSignatureParamSchema):
+    required = fields.Boolean(
+        attribute="required",
+        metadata={"description": "Whether this is a required parameter"},
+    )
+
+
+class SignatureAnalysisSignatureOutputSchema(SignatureAnalysisSignatureParamSchema):
+    pass
 
 
 class SignatureAnalysisSignatureSchema(Schema):
@@ -91,14 +109,6 @@ class SignatureAnalysisSignatureSchema(Schema):
         metadata={"description": "A list of objects describing the output parameters."},
         many=True,
     )
-    missing_types = fields.Nested(
-        SignatureAnalysisSuggestedTypes,
-        metadata={
-            "description": "A list of missing types for non-primitives defined by the file"
-        },
-        many=True,
-    )
-
 
 class SignatureAnalysisOutputSchema(Schema):
     tasks = fields.Nested(

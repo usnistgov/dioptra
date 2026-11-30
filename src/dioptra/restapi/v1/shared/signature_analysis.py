@@ -22,6 +22,7 @@ import ast as ast_module  # how many variables named "ast" might we have...
 import itertools
 import re
 import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Container, Iterator, Optional, Union
 
@@ -315,7 +316,9 @@ def _is_task_plugin(
     return result
 
 
-def _find_plugins(ast: ast_module.Module) -> Iterator[ast_module.FunctionDef]:
+def _find_plugins(
+    ast: ast_module.Module,
+) -> Iterator[tuple[ast_module.FunctionDef, dict[str, Any]]]:
     """
     Find AST nodes corresponding to task plugin functions.
 
@@ -324,7 +327,7 @@ def _find_plugins(ast: ast_module.Module) -> Iterator[ast_module.FunctionDef]:
             nodes
 
     Yields:
-        AST nodes corresponding to task plugin function definitions
+        Task plugin function nodes and a snapshot of their import context.
     """
     if isinstance(ast, ast_module.Module):
         symbol_tree: dict[str, Any] = {}
@@ -335,8 +338,7 @@ def _find_plugins(ast: ast_module.Module) -> Iterator[ast_module.FunctionDef]:
             elif isinstance(stmt, ast_module.FunctionDef) and _is_task_plugin(
                 stmt, symbol_tree
             ):
-                yield stmt
-
+                yield stmt, deepcopy(symbol_tree)
 
 def _derive_type_name_from_annotation(annotation_ast: ast_module.AST) -> Optional[str]:
     """
@@ -475,193 +477,356 @@ def _func_args_defaults(
     yield from zip(func.args.kwonlyargs, func.args.kw_defaults)
 
 
-def _func_args(func: ast_module.FunctionDef) -> Iterator[ast_module.arg]:
-    """
-    Generate all argument AST nodes.  This does not include any of their
-    defaults.  They are generated in the order they appear in the function
-    signature.
+def _resolve_typing_name(name: str, symbol_tree: dict[str, Any]) -> str:
+    """Resolve typing module/member aliases."""
+    module_name, separator, member_name = name.rpartition(".")
+    if separator and _are_aliases(symbol_tree, module_name, "typing"):
+        return f"typing.{member_name}"
 
-    Args:
-        func: A FunctionDef AST node representing a function definition
+    typing_symbols = _look_up_symbol(symbol_tree, "typing")
+    if typing_symbols is not None:
+        for member_name in typing_symbols:
+            qualified_name = f"typing.{member_name}"
+            if _are_aliases(symbol_tree, name, qualified_name):
+                return qualified_name
 
-    Returns:
-        An iterator which produces all function argument AST nodes
-    """
-    # Must use same iteration order as _func_args_defaults()!
-    return itertools.chain(func.args.posonlyargs, func.args.args, func.args.kwonlyargs)
+    return name
 
 
-def _get_function_signature_via_derivation(
-    func: ast_module.FunctionDef,
+def _build_union_definition(
+    members: list[str | dict[str, Any]],
 ) -> dict[str, Any]:
+    """Combine derived types into a union, flattening union members."""
+    flattened: list[str | dict[str, Any]] = []
+    for member in members:
+        if isinstance(member, dict) and "union" in member:
+            flattened.extend(member["union"])
+        else:
+            flattened.append(member)
+    return {"union": flattened}
+
+def _union_members(
+    definition: str | dict[str, Any],
+) -> list[Any] | None:
     """
-    Create a dict structure which reflects the signature of the given function,
-    including where possible, argument and return type names suitable for use
-    with the Dioptra type system.  This function tries to derive type names
-    from argument/return type annotations.  This derivation may or may not
-    produce a suitable type name.  Where it is unable to derive a type name,
-    None is used in the data structure.  The end result is a structure which
-    accounts for all arguments and the return type, although some type names
-    may be None.
+    Returns a flattened list containing the union members. Returns None if
+    union value is empty or not a list.
+
+    Example:
+        >>> _union_members({"union": ["integer", {"union": ["string", "null"]}]})
+        ['integer', 'string', 'null']
+    """
+    if isinstance(definition, dict) and set(definition) == {"union"}:
+        members = definition["union"]
+        if not isinstance(members, list) or not members:
+            return None
+
+        flattened = []
+        for member in members:
+            nested_members = _union_members(member)
+            if nested_members is None:
+                return None
+            flattened.extend(nested_members)
+        return flattened
+    return [definition]
+
+
+def _type_definitions_match(
+    inferred: str | dict[str, Any] | None,
+    existing: str | dict[str, Any] | None,
+) -> bool:
+    """Compare type definitions recursively.
 
     Args:
-        func: A FunctionDef AST node representing a function definition
+        inferred: The type definition inferred from an annotation.
+        existing: The existing type definition to compare against.
 
     Returns:
-        A function signature data structure as a dict
+        True if the definitions match; False if either is None or they differ.
     """
-    inputs = []
-    outputs = []
-    suggested_types = []
-    used_type_names = set()
+    if inferred is None or existing is None:
+        return False
 
-    for arg, arg_default in _func_args_defaults(func):
-        if arg.annotation:
-            type_name_suggestion = _derive_type_name_from_annotation(arg.annotation)
+    if isinstance(inferred, str):
+        return inferred == existing
+    if isinstance(existing, str):
+        return False
+
+    if (
+        isinstance(inferred, dict) and set(inferred) == {"union"}
+    ) or (
+        isinstance(existing, dict) and set(existing) == {"union"}
+    ):
+        inferred_members = _union_members(inferred)
+        existing_members = _union_members(existing)
+        if inferred_members is None or existing_members is None:
+            return False
+        all_inferred_members_match = all(
+            any(_type_definitions_match(member, other) for other in existing_members)
+            for member in inferred_members
+        )
+        all_existing_members_match = all(
+            any(_type_definitions_match(member, other) for other in inferred_members)
+            for member in existing_members
+        )
+        return all_inferred_members_match and all_existing_members_match
+
+    if len(inferred) != 1 or inferred.keys() != existing.keys():
+        return False
+
+    kind = next(iter(inferred)) # get the only key in the dictionary
+    inferred_value = inferred[kind]
+    existing_value = existing[kind]
+
+    match kind:
+        case "list":
+            # {"list": "integer"}
+            return _type_definitions_match(inferred_value, existing_value)
+
+        case "tuple":
+            # {"tuple": ["integer", "string"]}
+
+            if not isinstance(inferred_value, list) or not isinstance(existing_value, list):
+                return False
+
+            if len(inferred_value) != len(existing_value):
+                return False
+
+            return all(
+                _type_definitions_match(inferred_item, existing_item)
+                for inferred_item, existing_item in zip(inferred_value, existing_value)
+            )
+
+        case "mapping":
+            # {"mapping": {"name": "string", "age": "integer"}}
+            if isinstance(inferred_value, dict) and isinstance(existing_value, dict):
+                if inferred_value.keys() != existing_value.keys():
+                    return False
+                if not all(isinstance(key, str) for key in inferred_value):
+                    return False
+                return all(
+                    _type_definitions_match(value, existing_value[key])
+                    for key, value in inferred_value.items()
+                )
+
+            # {"mapping": ["string", "integer"]}
+            if not isinstance(inferred_value, list) or not isinstance(
+                existing_value, list
+            ):
+                return False
+            if len(inferred_value) != 2 or len(existing_value) != 2:
+                return False
+            inferred_key, inferred_item = inferred_value
+            existing_key, existing_item = existing_value
+            if (
+                inferred_key not in ("string", "integer")
+                or inferred_key != existing_key
+            ):
+                return False
+            return _type_definitions_match(inferred_item, existing_item)
+
+    return False
+
+def _derive_type_definition_from_annotation(
+    annotation_ast: ast_module.AST,
+    symbol_tree: dict[str, Any] | None = None,
+) -> str | dict[str, Any] | None:
+    """Derive a type definition from an annotation.
+
+    Args:
+        annotation_ast: The AST node for the type annotation.
+        symbol_tree: The import context used to resolve typing aliases.
+
+    Returns:
+        A string for a simple type or a dictionary for a composite type.
+        None if the annotation or any nested member is unsupported.
+    """
+    if symbol_tree is None:
+        symbol_tree = {}
+
+    match annotation_ast:
+        case ast_module.Name() | ast_module.Attribute():
+            # int, Model, np.ndarray, typing.Any.
+            if not _is_simple_dotted_name(annotation_ast):
+                return None
+            name = _resolve_typing_name(
+                ast_module.unparse(annotation_ast), symbol_tree
+            )
+            if name == "typing.Any":
+                return "any"
+            return _derive_type_name_from_annotation(annotation_ast)
+
+        case ast_module.Constant(value=None):
+            # None
+            return "null"
+
+        case ast_module.Constant(value=str() as annotation):
+            # "Model", "list[str]"
+            try:
+                parsed = ast_module.parse(annotation, mode="eval").body
+            except SyntaxError:
+                return None
+            return _derive_type_definition_from_annotation(parsed, symbol_tree)
+
+        case ast_module.Subscript():
+            # list[str], dict[int, str]
+            return _derive_subscript_definition(annotation_ast, symbol_tree)
+
+        case ast_module.BinOp(op=ast_module.BitOr()):
+            # int | str
+            left = _derive_type_definition_from_annotation(
+                annotation_ast.left, symbol_tree
+            )
+            right = _derive_type_definition_from_annotation(
+                annotation_ast.right, symbol_tree
+            )
+            if left is None or right is None:
+                return None
+            return _build_union_definition([left, right])
+
+        case _:
+            return None
+
+
+def _derive_subscript_definition(
+    annotation: ast_module.Subscript,
+    symbol_tree: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Derive a definition for list[T], dict[K, V], and other supported containers."""
+    if not _is_simple_dotted_name(annotation.value):
+        return None
+
+    container = _resolve_typing_name(ast_module.unparse(annotation.value), symbol_tree)
+    arguments = annotation.slice
+
+    match container:
+        case "list" | "typing.List":
+            # list[str], List[str]
+            item_type = _derive_type_definition_from_annotation(arguments, symbol_tree)
+            if item_type is None:
+                return None
+            return {"list": item_type}
+
+        case "dict" | "typing.Dict":
+            # dict[str, int], Dict[str, int]
+            if not isinstance(arguments, ast_module.Tuple) or len(arguments.elts) != 2:
+                return None
+            key_annotation, value_annotation = arguments.elts
+            key_type = _derive_type_definition_from_annotation(
+                key_annotation, symbol_tree
+            )
+            value_type = _derive_type_definition_from_annotation(
+                value_annotation, symbol_tree
+            )
+            if key_type not in ("string", "integer") or value_type is None:
+                return None
+            return {"mapping": [key_type, value_type]}
+
+        case "typing.Optional":
+            # Optional[int]
+            item_type = _derive_type_definition_from_annotation(arguments, symbol_tree)
+            if item_type is None:
+                return None
+            return _build_union_definition([item_type, "null"])
+
+        case "tuple" | "typing.Tuple" | "typing.Union":
+            # tuple[int], Tuple[int, str, int], Union[int, None]
+            elements = (
+                arguments.elts if isinstance(arguments, ast_module.Tuple) else [arguments]
+            )
+            member_types: list[str | dict[str, Any]] = []
+            for element in elements:
+                member_type = _derive_type_definition_from_annotation(
+                    element, symbol_tree
+                )
+                if member_type is None:
+                    return None
+                member_types.append(member_type)
+
+            if container == "typing.Union":
+                return _build_union_definition(member_types) if member_types else None
+            
+            return {"tuple": member_types}
+
+        case _:
+            return None
+
+
+def _derive_type_suggestion(
+    annotation: ast_module.expr | None,
+    symbol_tree: dict[str, Any],
+) -> dict[str, Any]:
+    """Derive a suggestion from an annotation."""
+
+    name = _derive_type_name_from_annotation(annotation) if annotation else None
+
+    definition = _derive_type_definition_from_annotation(annotation, symbol_tree) if annotation else None
+    
+    if isinstance(definition, str) and definition in type_registry.BUILTIN_TYPES:
+        name = definition
+
+    return {
+        "suggestion": name,
+        "type_annotation": ast_module.unparse(annotation) if annotation else None,
+        "type_definition": definition,
+    }
+
+
+def _get_function_signature(
+    func: ast_module.FunctionDef,
+    symbol_tree: dict[str, Any],
+) -> dict[str, Any]:
+    """Build inputs and outputs with a separate type suggestion for each parameter."""
+    
+    parameters: list[tuple[dict[str, Any], ast_module.expr | None]] = [
+        (
+            {"name": arg.arg, "type": None, "required": default is None},
+            arg.annotation,
+        )
+        for arg, default in _func_args_defaults(func)
+    ]
+
+    inputs = [parameter for parameter, _ in parameters]
+    outputs: list[dict[str, Any]] = []
+
+    if func.returns is not None and not _is_constant(func.returns, None):
+        output: dict[str, Any] = {"name": "output", "type": None}
+        outputs.append(output)
+        parameters.append((output, func.returns))
+
+    used_names: set[str] = set()
+    unnamed_parameters: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    # first pass to reserve all annotation-derived names 
+    for parameter, annotation in parameters:
+        suggestion = _derive_type_suggestion(annotation, symbol_tree)
+        name = suggestion["suggestion"]
+        parameter["type"] = name
+        parameter["suggestion"] = suggestion
+        if name:
+            used_names.add(name)
         else:
-            type_name_suggestion = None
+            unnamed_parameters.append((parameter, suggestion))
 
-        inputs.append(
-            {
-                "name": arg.arg,
-                "type": type_name_suggestion,  # might be None
-                "required": arg_default is None,
-            }
-        )
+    generated_names: dict[str, str] = {}
+    for parameter, suggestion in unnamed_parameters:
+        annotation_text = suggestion.get("type_annotation")
+        name = generated_names.get(annotation_text) if annotation_text else None
+        if name is None:
+            name = _make_unique_type_name(used_names)
+            if annotation_text:
+                # record the name for reuse with identical annotations
+                generated_names[annotation_text] = name
+            used_names.add(name)
 
-        # Add suggestions for non-Dioptra-builtin types only, which we have not
-        # already created a suggestion for
-        if (
-            type_name_suggestion
-            and type_name_suggestion not in type_registry.BUILTIN_TYPES
-            and type_name_suggestion not in used_type_names
-        ):
-            # For mypy: we would not have a type name suggestion here if we did
-            # not have an annotation.
-            assert arg.annotation
-            suggested_types.append(
-                {
-                    "suggestion": type_name_suggestion,
-                    "type_annotation": ast_module.unparse(arg.annotation),
-                }
-            )
+        parameter["type"] = name
+        suggestion["suggestion"] = name
 
-            used_type_names.add(type_name_suggestion)
-
-    # Also address any return annotation other than None.  If it is None,
-    # skip the output.  None means the plugin produces no output.
-    if func.returns and not _is_constant(func.returns, None):
-        type_name_suggestion = _derive_type_name_from_annotation(func.returns)
-
-        outputs.append(
-            {"name": "output", "type": type_name_suggestion}  # might be None
-        )
-
-        if (
-            type_name_suggestion
-            and type_name_suggestion not in type_registry.BUILTIN_TYPES
-            and type_name_suggestion not in used_type_names
-        ):
-            suggested_types.append(
-                {
-                    "suggestion": type_name_suggestion,
-                    "type_annotation": ast_module.unparse(func.returns),
-                }
-            )
-
-            used_type_names.add(type_name_suggestion)
-
-    signature = {
+    return {
         "name": func.name,
         "inputs": inputs,
         "outputs": outputs,
-        "suggested_types": suggested_types,
     }
-
-    return signature
-
-
-def _complete_function_signature_via_generation(
-    func: ast_module.FunctionDef, signature: dict[str, Any]
-) -> None:
-    """
-    Search through the given signature structure for missing (None) type names,
-    and use name generation to generate unique names.  The signature structure
-    is updated such that all arguments and return type should have a type name.
-
-    Args:
-        func: A FunctionDef AST node representing a function definition
-        signature: A function signature structure to update
-    """
-
-    # Gather used types; use this to ensure uniqueness of generated types.
-    used_type_names = {
-        input_["type"] for input_ in signature["inputs"] if input_["type"]
-    }
-
-    used_type_names.update(
-        output["type"] for output in signature["outputs"] if output["type"]
-    )
-
-    # For annotations for which we could not derive a type name, we must
-    # nevertheless recognize annotation reuse, and reuse the same
-    # generated unique type name.  I don't think AST's have any support
-    # for equality checks, hashing, etc.  The only way I can think of to
-    # compare one AST to another is via their unparsed Python code (as
-    # strings).  So this mapping maps unparsed Python to a generated unique
-    # name.
-    ann_to_unique: dict[str, str] = {}
-    unparsed_ann: Optional[str]
-
-    for input_, arg in zip(signature["inputs"], _func_args(func)):
-        if not input_["type"]:
-            if arg.annotation:
-                unparsed_ann = ast_module.unparse(arg.annotation)
-                type_name_suggestion = ann_to_unique.get(unparsed_ann)
-            else:
-                unparsed_ann = type_name_suggestion = None
-
-            if not type_name_suggestion:
-                type_name_suggestion = _make_unique_type_name(used_type_names)
-                if unparsed_ann:
-                    ann_to_unique[unparsed_ann] = type_name_suggestion
-
-            input_["type"] = type_name_suggestion
-
-            if unparsed_ann and type_name_suggestion not in used_type_names:
-                signature["suggested_types"].append(
-                    {
-                        "suggestion": type_name_suggestion,
-                        "type_annotation": unparsed_ann,
-                    }
-                )
-
-            used_type_names.add(type_name_suggestion)
-
-    # generate a type name for output if necessary
-    if signature["outputs"]:
-        output = signature["outputs"][0]
-        if not output["type"]:
-            # For mypy: we would not have a defined output if the function did
-            # not have a return type annotation.
-            assert func.returns
-            unparsed_ann = ast_module.unparse(func.returns)
-            type_name_suggestion = ann_to_unique.get(unparsed_ann)
-            if not type_name_suggestion:
-                type_name_suggestion = _make_unique_type_name(used_type_names)
-                ann_to_unique[unparsed_ann] = type_name_suggestion
-
-            output["type"] = type_name_suggestion
-
-            if type_name_suggestion not in used_type_names:
-                signature["suggested_types"].append(
-                    {
-                        "suggestion": type_name_suggestion,
-                        "type_annotation": unparsed_ann,
-                    }
-                )
-
-            used_type_names.add(type_name_suggestion)
 
 
 def get_plugin_signatures(
@@ -697,29 +862,8 @@ def get_plugin_signatures(
     except SyntaxError as e:
         raise InvalidPythonError(f"Failed to parse Python source: {e}") from e
 
-    for plugin_func in _find_plugins(ast):
-        # We need to come up with a syntax for unique type names.  But no
-        # matter what syntax we choose, a user's type annotations might collide
-        # with it.  So we can't easily do this in one pass where we generate a
-        # name whenever we fail to derive one from a type annotation.  If a
-        # subsequent type name derived from a user type annotation collides
-        # with a unique name we already generated, the user's name must take
-        # precedence.
-        #
-        # A better way is to make two passes: the first pass derives type names
-        # from type annotations where possible, and determines what the
-        # user-annotation-derived type names are.  The second pass uses unique
-        # name generation to generate all type names we could not derive in the
-        # first pass, where the generation can use the names derived in the
-        # first pass to ensure there are no naming collisions.
-
-        # Pass #1
-        signature = _get_function_signature_via_derivation(plugin_func)
-
-        # Pass #2
-        _complete_function_signature_via_generation(plugin_func, signature)
-
-        yield signature
+    for plugin_func, symbol_tree in _find_plugins(ast):
+        yield _get_function_signature(plugin_func, symbol_tree)
 
 
 def get_plugin_signatures_from_file(
