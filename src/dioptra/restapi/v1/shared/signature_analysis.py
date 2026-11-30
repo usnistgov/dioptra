@@ -340,6 +340,7 @@ def _find_plugins(
             ):
                 yield stmt, deepcopy(symbol_tree)
 
+
 def _derive_type_name_from_annotation(annotation_ast: ast_module.AST) -> Optional[str]:
     """
     Try to derive a suitable Dioptra type name from a type annotation AST.
@@ -505,6 +506,7 @@ def _build_union_definition(
             flattened.append(member)
     return {"union": flattened}
 
+
 def _union_members(
     definition: str | dict[str, Any],
 ) -> list[Any] | None:
@@ -531,6 +533,35 @@ def _union_members(
     return [definition]
 
 
+def _mapping_definitions_match(
+    inferred: dict[str, Any] | list[Any], existing: dict[str, Any] | list[Any]
+) -> bool:
+    """Compare the field definitions or key and value types of two mappings."""
+    # {"mapping": {"name": "string", "age": "integer"}}
+    if isinstance(inferred, dict) and isinstance(existing, dict):
+        if inferred.keys() != existing.keys():
+            return False
+        if not all(isinstance(key, str) for key in inferred):
+            return False
+        return all(
+            _type_definitions_match(value, existing[key])
+            for key, value in inferred.items()
+        )
+
+    # {"mapping": ["string", "integer"]}
+    if not isinstance(inferred, list) or not isinstance(existing, list):
+        return False
+    if len(inferred) != 2 or len(existing) != 2:
+        return False
+    inferred_key, inferred_item = inferred
+    existing_key, existing_item = existing
+    return (
+        inferred_key in ("string", "integer")
+        and inferred_key == existing_key
+        and _type_definitions_match(inferred_item, existing_item)
+    )
+
+
 def _type_definitions_match(
     inferred: str | dict[str, Any] | None,
     existing: str | dict[str, Any] | None,
@@ -547,14 +578,10 @@ def _type_definitions_match(
     if inferred is None or existing is None:
         return False
 
-    if isinstance(inferred, str):
+    if isinstance(inferred, str) or isinstance(existing, str):
         return inferred == existing
-    if isinstance(existing, str):
-        return False
 
-    if (
-        isinstance(inferred, dict) and set(inferred) == {"union"}
-    ) or (
+    if (isinstance(inferred, dict) and set(inferred) == {"union"}) or (
         isinstance(existing, dict) and set(existing) == {"union"}
     ):
         inferred_members = _union_members(inferred)
@@ -574,7 +601,7 @@ def _type_definitions_match(
     if len(inferred) != 1 or inferred.keys() != existing.keys():
         return False
 
-    kind = next(iter(inferred)) # get the only key in the dictionary
+    kind = next(iter(inferred))  # get the only key in the dictionary
     inferred_value = inferred[kind]
     existing_value = existing[kind]
 
@@ -586,7 +613,9 @@ def _type_definitions_match(
         case "tuple":
             # {"tuple": ["integer", "string"]}
 
-            if not isinstance(inferred_value, list) or not isinstance(existing_value, list):
+            if not isinstance(inferred_value, list) or not isinstance(
+                existing_value, list
+            ):
                 return False
 
             if len(inferred_value) != len(existing_value):
@@ -598,34 +627,10 @@ def _type_definitions_match(
             )
 
         case "mapping":
-            # {"mapping": {"name": "string", "age": "integer"}}
-            if isinstance(inferred_value, dict) and isinstance(existing_value, dict):
-                if inferred_value.keys() != existing_value.keys():
-                    return False
-                if not all(isinstance(key, str) for key in inferred_value):
-                    return False
-                return all(
-                    _type_definitions_match(value, existing_value[key])
-                    for key, value in inferred_value.items()
-                )
-
-            # {"mapping": ["string", "integer"]}
-            if not isinstance(inferred_value, list) or not isinstance(
-                existing_value, list
-            ):
-                return False
-            if len(inferred_value) != 2 or len(existing_value) != 2:
-                return False
-            inferred_key, inferred_item = inferred_value
-            existing_key, existing_item = existing_value
-            if (
-                inferred_key not in ("string", "integer")
-                or inferred_key != existing_key
-            ):
-                return False
-            return _type_definitions_match(inferred_item, existing_item)
+            return _mapping_definitions_match(inferred_value, existing_value)
 
     return False
+
 
 def _derive_type_definition_from_annotation(
     annotation_ast: ast_module.AST,
@@ -649,9 +654,7 @@ def _derive_type_definition_from_annotation(
             # int, Model, np.ndarray, typing.Any.
             if not _is_simple_dotted_name(annotation_ast):
                 return None
-            name = _resolve_typing_name(
-                ast_module.unparse(annotation_ast), symbol_tree
-            )
+            name = _resolve_typing_name(ast_module.unparse(annotation_ast), symbol_tree)
             if name == "typing.Any":
                 return "any"
             return _derive_type_name_from_annotation(annotation_ast)
@@ -700,11 +703,13 @@ def _derive_subscript_definition(
     arguments = annotation.slice
 
     match container:
-        case "list" | "typing.List":
-            # list[str], List[str]
+        case "list" | "typing.List" | "typing.Optional":
+            # list[str], List[str], Optional[int]
             item_type = _derive_type_definition_from_annotation(arguments, symbol_tree)
             if item_type is None:
                 return None
+            if container == "typing.Optional":
+                return _build_union_definition([item_type, "null"])
             return {"list": item_type}
 
         case "dict" | "typing.Dict":
@@ -722,17 +727,12 @@ def _derive_subscript_definition(
                 return None
             return {"mapping": [key_type, value_type]}
 
-        case "typing.Optional":
-            # Optional[int]
-            item_type = _derive_type_definition_from_annotation(arguments, symbol_tree)
-            if item_type is None:
-                return None
-            return _build_union_definition([item_type, "null"])
-
         case "tuple" | "typing.Tuple" | "typing.Union":
             # tuple[int], Tuple[int, str, int], Union[int, None]
             elements = (
-                arguments.elts if isinstance(arguments, ast_module.Tuple) else [arguments]
+                arguments.elts
+                if isinstance(arguments, ast_module.Tuple)
+                else [arguments]
             )
             member_types: list[str | dict[str, Any]] = []
             for element in elements:
@@ -745,7 +745,7 @@ def _derive_subscript_definition(
 
             if container == "typing.Union":
                 return _build_union_definition(member_types) if member_types else None
-            
+
             return {"tuple": member_types}
 
         case _:
@@ -760,8 +760,12 @@ def _derive_type_suggestion(
 
     name = _derive_type_name_from_annotation(annotation) if annotation else None
 
-    definition = _derive_type_definition_from_annotation(annotation, symbol_tree) if annotation else None
-    
+    definition = (
+        _derive_type_definition_from_annotation(annotation, symbol_tree)
+        if annotation
+        else None
+    )
+
     if isinstance(definition, str) and definition in type_registry.BUILTIN_TYPES:
         name = definition
 
@@ -777,7 +781,7 @@ def _get_function_signature(
     symbol_tree: dict[str, Any],
 ) -> dict[str, Any]:
     """Build inputs and outputs with a separate type suggestion for each parameter."""
-    
+
     parameters: list[tuple[dict[str, Any], ast_module.expr | None]] = [
         (
             {"name": arg.arg, "type": None, "required": default is None},
@@ -797,7 +801,7 @@ def _get_function_signature(
     used_names: set[str] = set()
     unnamed_parameters: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
-    # first pass to reserve all annotation-derived names 
+    # first pass to reserve all annotation-derived names
     for parameter, annotation in parameters:
         suggestion = _derive_type_suggestion(annotation, symbol_tree)
         name = suggestion["suggestion"]

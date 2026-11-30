@@ -41,13 +41,13 @@ class SignatureAnalysisSchema(Schema):
     )
 
 
-
-
 class SignatureAnalysisSuggestedTypes(Schema):
     kind = fields.String(
         attribute="kind",
-        metadata={"description": "Either 'missing' or 'proposed' depending on whether a type match was found."},
-        validate=validate.OneOf(["missing", "proposed"])
+        metadata={
+            "description": "Either 'missing' or 'proposed' depending on whether a type match was found."
+        },
+        validate=validate.OneOf(["missing", "proposed"]),
     )
 
     name = fields.String(
@@ -65,10 +65,9 @@ class SignatureAnalysisSuggestedTypes(Schema):
     resourceIds = fields.List(
         fields.Integer(),
         attribute="resource_ids",
-        metadata={
-            "description": "A list of proposed matching type IDs"
-        }
+        metadata={"description": "A list of proposed matching type IDs"},
     )
+
 
 class SignatureAnalysisSignatureParamSchema(Schema):
     name = fields.String(
@@ -80,7 +79,9 @@ class SignatureAnalysisSignatureParamSchema(Schema):
     suggestion = fields.Nested(
         SignatureAnalysisSuggestedTypes,
         attribute="suggestion",
-        metadata={"description": "Matches in the database for the type or proposed name if not found"}
+        metadata={
+            "description": "Matches in the database for the type or proposed name if not found"
+        },
     )
 
 
@@ -109,6 +110,7 @@ class SignatureAnalysisSignatureSchema(Schema):
         metadata={"description": "A list of objects describing the output parameters."},
         many=True,
     )
+
 
 class SignatureAnalysisOutputSchema(Schema):
     tasks = fields.Nested(
