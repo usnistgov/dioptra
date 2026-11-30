@@ -84,7 +84,7 @@ Once the workflows succeed, verify that both the Python distributions and the co
 
 Check [GitHub Packages](https://github.com/orgs/usnistgov/packages?repo_name=dioptra) and confirm that the release tag is present across all seven service images (`nginx`, `mlflow-tracking`, `restapi`, `pytorch-cpu`, `tensorflow2-cpu`, `pytorch-gpu`, and `tensorflow2-gpu`) with the expected architectures listed in [Service images and platforms](release-workflow-reference.md#service-images-and-platforms).
 
-Because `docker-images.yml` pushes images to GHCR before signing them, also confirm that the signing, Rekor transparency log, and verification jobs in `docker-images.yml` succeeded. Optionally, test pulling an image:
+Optionally, test pulling an image:
 
 ```sh
 docker pull ghcr.io/usnistgov/dioptra/restapi:<version>

@@ -34,7 +34,7 @@ Container images are built from the repository source tree and `uv.lock`, not fr
 | Workflow | Triggers | Actions | Failure behavior |
 | --- | --- | --- | --- |
 | [release.yml](../../.github/workflows/release.yml) | Tag push matching `*.*.*`. | Runs unit tests, validates the tag against `pyproject.toml`, builds distributions, and publishes to PyPI or TestPyPI via OIDC trusted publishing. | A failed test or version mismatch blocks the package upload. Does not stop `docker-images.yml`. |
-| [docker-images.yml](../../.github/workflows/docker-images.yml) | Pushes to `main` and `dev`, PRs targeting them, tags matching `*.*.*`, and Sundays at 03:00 UTC (`0 3 * * 0`). | Builds and pushes platform images, assembles image indexes, and signs and verifies them. | Images are pushed to GHCR before the signing and verification jobs run. |
+| [docker-images.yml](../../.github/workflows/docker-images.yml) | Pushes to `main` and `dev`, PRs targeting them, tags matching `*.*.*`, and Sundays at 03:00 UTC (`0 3 * * 0`). | Builds and pushes platform images, assembles image indexes, and signs and verifies them. | Images are pushed to GHCR before they are signed and verified. |
 | [tox-tests.yml](../../.github/workflows/tox-tests.yml) | Branch pushes, tag pushes, and manual dispatch. | Runs linting, type checks, unit tests, and deployment template tests (`pytest-cookiecutter`). | Reports a failed check on the commit or PR. |
 | [sphinx-docs.yml](../../.github/workflows/sphinx-docs.yml) | Branch pushes, tag pushes, and manual dispatch. | Builds the Sphinx documentation and OpenAPI spec. Builds on `main` deploy `docs/build` to `nist-pages`. | Deploys on `main` push without waiting for tag workflows. |
 | [refresh-uv-lock.yml](../../.github/workflows/refresh-uv-lock.yml) | Mondays at 08:37 UTC (`37 8 * * 1`) and manual dispatch (`target_branch`, `dry_run`). | Refreshes `main` and `dev` independently, opens or updates PRs, removes obsolete candidates, and dispatches tox and Sphinx validation. | Failed or missing validation fails the target job; the other target continues. |
@@ -103,13 +103,7 @@ Third-party container tags in the deployment template (`postgres`, `redis`, `min
 
 ## Image signing
 
-`docker-images.yml` signs each multi-architecture image index in five steps:
-
-1.  Generate the signing payload (`cosign generate`).
-2.  Sign the payload with OpenSSL via [sign-payload-fips](../../.github/actions/sign-payload-fips/action.yml).
-3.  Attach the signature to the image in GHCR (`cosign attach signature`).
-4.  Upload and verify the [Rekor](https://docs.sigstore.dev/logging/overview/) transparency log entry.
-5.  Verify the attached signature against the public key.
+`docker-images.yml` signs each multi-architecture image index using [`usnistgov/sign-image-fips@v1`](https://github.com/usnistgov/sign-image-fips/blob/v1/action.yml). This action uses FIPS-mode cosign to sign the index, uploads the signing record to the Rekor transparency log, and verifies the signature with the public key.
 
 ## Maintainer procedures
 
