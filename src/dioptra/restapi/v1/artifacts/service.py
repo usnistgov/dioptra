@@ -21,9 +21,8 @@ from typing import Any, Final, cast
 import structlog
 from flask_login import current_user
 from injector import inject
-from sqlalchemy import Integer, Select, func, select
+from sqlalchemy import ColumnElement, Integer, and_, func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import aliased
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import db, models
@@ -64,6 +63,31 @@ SORTABLE_FIELDS: Final[dict[str, Any]] = {
     "description": models.Artifact.description,
     "job": models.Artifact.job_id,
 }
+
+
+def match_output_params(output_params: list[int]) -> ColumnElement[bool]:
+    """Match an artifact snapshot's task by exact output type IDs and order."""
+    parameter = models.PluginTaskOutputParameter
+    task = models.ArtifactTask
+    output_count = (
+        select(func.count()).where(parameter.task_id == task.task_id).scalar_subquery()
+    )
+    return models.Artifact.task.has(
+        and_(
+            output_count == len(output_params),
+            *(
+                task.output_parameters.any(
+                    and_(
+                        parameter.parameter_number == index,
+                        parameter.parameter_type.has(
+                            models.PluginTaskParameterType.resource_id == type_id
+                        ),
+                    )
+                )
+                for index, type_id in enumerate(output_params)
+            ),
+        )
+    )
 
 
 class ArtifactTaskHelper(object):
@@ -288,6 +312,9 @@ class ArtifactService(object):
                 construct_sql_query_filters(search_string, SEARCHABLE_FIELDS)
             )
 
+        if output_params:
+            filters.append(match_output_params(output_params))
+
         stmt = (
             select(func.count(models.Artifact.resource_id))
             .join(models.Resource)
@@ -303,9 +330,6 @@ class ArtifactService(object):
                 == models.Artifact.resource_snapshot_id,
             )
         )
-
-        if output_params:
-            stmt = self._apply_ouput_params_filter(stmt, output_params)
 
         total_num_artifacts = db.session.scalars(stmt).first()
 
@@ -339,11 +363,6 @@ class ArtifactService(object):
             .limit(page_length)
         )
 
-        if output_params:
-            latest_artifacts_stmt = self._apply_ouput_params_filter(
-                latest_artifacts_stmt, output_params
-            )
-
         if sort_by_string and sort_by_string in SORTABLE_FIELDS:
             sort_column = SORTABLE_FIELDS[sort_by_string]
             if descending:
@@ -376,50 +395,6 @@ class ArtifactService(object):
             artifacts_dict[resource_id]["has_draft"] = True
 
         return list(artifacts_dict.values()), total_num_artifacts
-
-    def _apply_ouput_params_filter(
-        self, stmt: Select, output_params: list[int]
-    ) -> Select:
-        # creates a comparison for each outuput parameter and makes
-        # sure the type is correct for that parameter_number
-        for index, p in enumerate(output_params):
-            task_alias = aliased(models.ArtifactTask)
-            parameter_alias = aliased(models.PluginTaskOutputParameter)
-            type_alias = aliased(models.PluginTaskParameterType)
-            stmt = (
-                stmt.join(models.Artifact.task.of_type(task_alias))
-                .join(models.ArtifactTask.output_parameters.of_type(parameter_alias))
-                .join(
-                    type_alias,
-                    type_alias.resource_snapshot_id
-                    == parameter_alias.plugin_task_parameter_type_resource_snapshot_id,
-                )
-                .where(
-                    type_alias.resource_id == p,
-                    parameter_alias.parameter_number == index,
-                )
-            )
-
-        # verifies that the number of parameters is what we are looking for
-        # prevents picking up artifacts which match the ones we are looking
-        # for, but have more parameters
-        count_subquery = (
-            select(
-                models.PluginTaskOutputParameter.task_id,
-                func.count().label("param_count"),
-            )
-            .group_by(models.PluginTaskOutputParameter.task_id)
-            .subquery()
-        )
-        task_alias = aliased(models.ArtifactTask)
-        stmt = (
-            stmt.join(models.Artifact.task.of_type(task_alias))
-            .join(count_subquery, task_alias.task_id == count_subquery.c.task_id)
-            .where(
-                count_subquery.c.param_count == len(output_params),
-            )
-        )
-        return stmt
 
 
 class ArtifactIdService(object):

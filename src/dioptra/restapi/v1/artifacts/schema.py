@@ -30,6 +30,7 @@ from dioptra.restapi.v1.schemas import (
     BasePageSchema,
     GroupIdQueryParametersSchema,
     PagingQueryParametersSchema,
+    ResourceGetQueryParameters,
     SearchQueryParametersSchema,
     SortByGetQueryParametersSchema,
     generate_base_resource_ref_schema,
@@ -219,12 +220,16 @@ class DelimitedIntegerList(fields.Field):
         self,
         *,
         delimiter: str = ",",
+        allow_empty: bool = False,
         **additional_metadata,
     ) -> None:
         super().__init__(**additional_metadata)
         self.delimiter = delimiter
+        self.allow_empty = allow_empty
 
     def _deserialize(self, value, attr, data, **kwargs) -> List[int]:
+        if self.allow_empty and value == "":
+            return []
         try:
             return [int(v) for v in value.split(self.delimiter)]
         except AttributeError:
@@ -252,4 +257,20 @@ class ArtifactGetQueryParameters(
             )
         },
         load_default=None,
+    )
+
+
+class ArtifactSnapshotsGetQueryParameters(ResourceGetQueryParameters):
+    """Query parameters for listing snapshots of an artifact."""
+
+    outputParams = DelimitedIntegerList(
+        attribute="output_params",
+        allow_empty=True,
+        load_default=None,
+        metadata={
+            "description": (
+                "Comma-separated output parameter type IDs in order. "
+                "Use an empty value to match artifact tasks with zero outputs."
+            )
+        },
     )

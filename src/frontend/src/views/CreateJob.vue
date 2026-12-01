@@ -1200,43 +1200,20 @@ async function loadArtifactOptions(row, search, update, abort) {
 }
 
 async function onSelectArtifact(row) {
+  const artifact = row.selectedArtifact;
   row.selectedArtifactSnapshot = null;
-  if (!row.selectedArtifact) {
-    row.artifactSnapshotOptions = [];
-    return;
-  }
-  const list = await getMatchingArtifactSnapshots(row.outputParams, row.selectedArtifact.id);
-  row.artifactSnapshotOptions = Array.isArray(list) ? list : [];
-  row.selectedArtifactSnapshot = list.find((snapshot) => snapshot.latestSnapshot);
-}
+  row.artifactSnapshotOptions = [];
+  if (!artifact) return;
 
-async function getMatchingArtifactSnapshots(outputParams, artifactId) {
-  if (!artifactId) return [];
-  const outputParamTypes = outputParams.map((param) => param.parameterType.id);
-  const matchingArtifactSnapshots = [];
+  const outputParamTypes = row.outputParams.map((param) => param.parameterType.id);
   try {
-    const snapRes = await api.getSnapshots("artifacts", artifactId);
-    snapRes.data.data.forEach((snapshot) => {
-      if (snapshot.task.outputParams) {
-        const artifactOutputTypes = snapshot.task.outputParams.map((param) => param.parameterType.id);
-        if (arraysEqual(outputParamTypes, artifactOutputTypes)) {
-          matchingArtifactSnapshots.push(snapshot);
-        }
-      }
-    });
-    matchingArtifactSnapshots.sort((a, b) => b.snapshot - a.snapshot);
-    return matchingArtifactSnapshots;
+    const { data } = await api.getSnapshots("artifacts", artifact.id, outputParamTypes);
+    if (row.selectedArtifact !== artifact) return;
+    row.artifactSnapshotOptions = data.data.sort((a, b) => b.snapshot - a.snapshot);
+    row.selectedArtifactSnapshot = row.artifactSnapshotOptions.find((snapshot) => snapshot.latestSnapshot);
   } catch (err) {
     console.warn(err);
   }
-}
-
-function arraysEqual(a = [], b = []) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 onMounted(async () => {

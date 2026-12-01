@@ -203,10 +203,11 @@ export async function getArtifacts({ outputParams, ...pagination }: Pagination &
   return res;
 }
 
-export async function getSnapshots<T extends ResourceType>(type: T, id: number) {
+export async function getSnapshots<T extends ResourceType>(type: T, id: number, outputParams?: number[]) {
   const res = await axios.get(`/api/${type}/${id}/snapshots`, {
     params: {
       pageLength: 100,
+      outputParams: outputParams?.join(","),
     },
   });
 

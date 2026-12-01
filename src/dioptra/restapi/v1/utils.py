@@ -16,7 +16,7 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """Utility functions to help in building responses from ORM models"""
 
-from typing import Any, Callable, Final, Iterable, Optional, TypedDict, cast
+from typing import Any, Callable, Final, Iterable, Mapping, Optional, TypedDict, cast
 from urllib.parse import urlencode, urlunparse
 
 from marshmallow import Schema
@@ -1328,6 +1328,8 @@ def build_paging_envelope(
     sort_by: Optional[str] = None,
     descending: Optional[bool] = None,
     show_deleted: Optional[bool] = None,
+    *,
+    extra_query_params: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build the paging envelope for a response.
 
@@ -1345,6 +1347,7 @@ def build_paging_envelope(
         sort_by: The name of the column to sort.
         descending: Boolean indicating whether to sort by descending or not.
         show_deleted: Boolean indicating whether to include deleted resources.
+        extra_query_params: Endpoint-specific parameters to retain on each page.
 
     Returns:
         The paging envelope for the response.
@@ -1369,6 +1372,7 @@ def build_paging_envelope(
             sort_by=sort_by,
             descending=descending,
             show_deleted=show_deleted,
+            extra_query_params=extra_query_params,
         ),
         "data": [build_fn(x) for x in data],
     }
@@ -1385,6 +1389,7 @@ def build_paging_envelope(
             sort_by=sort_by,
             descending=descending,
             show_deleted=show_deleted,
+            extra_query_params=extra_query_params,
         )
         paged_data["prev"] = prev_url
 
@@ -1400,6 +1405,7 @@ def build_paging_envelope(
             sort_by=sort_by,
             descending=descending,
             show_deleted=show_deleted,
+            extra_query_params=extra_query_params,
         )
         paged_data["next"] = next_url
 
@@ -1416,6 +1422,8 @@ def build_paging_url(
     sort_by: str | None = None,
     descending: bool | None = None,
     show_deleted: bool | None = None,
+    *,
+    extra_query_params: Mapping[str, str] | None = None,
 ) -> str:
     """Build a URL for a paged resource endpoint.
 
@@ -1428,6 +1436,7 @@ def build_paging_url(
         sort_by: The name of the column to sort.
         descending: Boolean indicating whether to sort by descending or not.
         show_deleted: Boolean indicating whether to include deleted resources.
+        extra_query_params: Endpoint-specific parameters to retain in the URL.
 
     Returns:
         A quoted URL string for the paged resource endpoint.
@@ -1450,6 +1459,8 @@ def build_paging_url(
 
     if show_deleted is not None:
         query_params["showDeleted"] = show_deleted
+    if extra_query_params is not None:
+        query_params.update(extra_query_params)
 
     return build_url(route_prefix, query_params)
 
