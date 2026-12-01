@@ -41,12 +41,6 @@
           <template #body-cell-name="cellProps">
             <div style="font-size: 18px">
               {{ cellProps.row.name }}
-              <!-- <p v-if="cellProps.row.missing_types.length > 0" class="text-caption text-negative">
-                Missing Types:
-                <div v-for="type in cellProps.row.missing_types">
-                  {{ type.name }}
-                </div>
-              </p> -->
             </div>
           </template>
           <template #body-cell-inputParams="cellProps">
@@ -264,7 +258,6 @@ async function suggestPluginTasks() {
       endpoint task:
         inputs: [{ name: "name", required: true, type: "string" }],
         outputs: [{ name: "output", type: "string" }],
-        missing_types: []
       existing task:
         inputParams: [{ name: "name", required: true, parameterType: {id, name} }],
         outputParams: [{ name: "output", parameterType: {id, name} }],
@@ -282,6 +275,7 @@ async function suggestPluginTasks() {
     // endpoint tasks, add parameterType id
     tasks.value.forEach((task) => {
       [...task.inputParams, ...task.outputParams].forEach((param) => {
+        delete param.suggestion;
         param.parameterType = props.pluginParameterTypes.find((type) => type.name === param.type)?.id;
       });
     });
@@ -327,7 +321,6 @@ const taskColumns = [
 
 async function submit() {
   selectedTasks.value.forEach((task) => {
-    delete task.missing_types;
     [...task.inputParams, ...task.outputParams].forEach((param) => {
       param.parameterType = {
         id: param.parameterType,
@@ -346,7 +339,7 @@ const dupliateTasksWithDifferentParams = computed(() => {
   tasks.value.forEach((task) => {
     const duplicate = existingTasksCopy.value.find((existingTask) => existingTask.name === task.name);
     if (!duplicate) return;
-    const areEqual = deepEqual(task, duplicate, ["missing_types", "id"]);
+    const areEqual = deepEqual(task, duplicate, ["id"]);
     if (areEqual) return;
     else {
       returnObject[`${task.name}`] = {
@@ -364,7 +357,7 @@ const dupliateIdenticalTasks = computed(() => {
   tasks.value.forEach((task) => {
     const duplicate = existingTasksCopy.value.find((existingTask) => existingTask.name === task.name);
     if (!duplicate) return;
-    const areEqual = deepEqual(task, duplicate, ["missing_types", "id"]);
+    const areEqual = deepEqual(task, duplicate, ["id"]);
     if (!areEqual) return;
     else {
       returnObject[`${task.name}`] = {
