@@ -44,6 +44,9 @@ These methods to create, read, update and delete (CRUD) snapshots exist within t
 
 They are typically accessed via the ``snapshots`` property of a parent resource client (e.g., Experiments, Entrypoints).
 
+The deprecated models collection does not expose draft or snapshot-history
+sub-collections. Use ``client.models.versions`` for numbered model versions.
+
 **Example - Get Snapshots for an Experiment**
 
 .. admonition:: Get Snapshots for an Experiment

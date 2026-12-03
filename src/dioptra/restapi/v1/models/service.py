@@ -21,7 +21,7 @@ from typing import Any, Final, cast
 import structlog
 from flask_login import current_user
 from injector import inject
-from sqlalchemy import Integer, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 from structlog.stdlib import BoundLogger
 
@@ -281,21 +281,6 @@ class ModelService(object):
         for model_version in model_versions:
             models_dict[model_version.model_id]["version"] = model_version
 
-        drafts_stmt = select(
-            models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-        ).where(
-            models.DraftResource.payload["resource_id"]
-            .as_string()
-            .cast(Integer)
-            .in_(
-                tuple(model["ml_model"].resource_id for model in models_dict.values())
-            ),
-            models.DraftResource.user_id == current_user.user_id,
-        )
-        resource_id: int
-        for resource_id in db.session.scalars(drafts_stmt):
-            models_dict[resource_id]["has_draft"] = True
-
         return list(models_dict.values()), total_num_ml_models
 
 
@@ -371,20 +356,8 @@ class ModelIdService(object):
         )
         latest_version = db.session.scalar(latest_ml_model_version_stmt)
 
-        drafts_stmt = (
-            select(models.DraftResource.draft_resource_id)
-            .where(
-                models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-                == ml_model.resource_id,
-                models.DraftResource.user_id == current_user.user_id,
-            )
-            .exists()
-            .select()
-        )
-        has_draft = db.session.scalar(drafts_stmt)
-
         return utils.ModelWithVersionDict(
-            ml_model=ml_model, version=latest_version, has_draft=has_draft
+            ml_model=ml_model, version=latest_version, has_draft=False
         )
 
     def modify(
@@ -653,23 +626,9 @@ class ModelIdVersionsService(object):
             .limit(page_length)
         )
 
-        drafts_stmt = (
-            select(
-                models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-            )
-            .where(
-                models.DraftResource.payload["resource_id"].as_string().cast(Integer)
-                == model_id,
-                models.DraftResource.user_id == current_user.user_id,
-            )
-            .exists()
-            .select()
-        )
-        has_draft = db.session.scalar(drafts_stmt)
-
         return [
             utils.ModelWithVersionDict(
-                ml_model=ml_model, version=version, has_draft=has_draft
+                ml_model=ml_model, version=version, has_draft=False
             )
             for version in db.session.scalars(latest_model_versions_stmt).unique().all()
         ], total_num_model_versions

@@ -16,6 +16,7 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform plugin parameter type endpoint operations."""
 
+from collections.abc import Sequence
 from typing import Any
 
 import structlog
@@ -27,32 +28,231 @@ import dioptra.restapi.db.repository.utils as repoutils
 from dioptra.restapi.db import models
 from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
-    EntityDoesNotExistError,
+    DraftResourceModificationsCommitError,
     InconsistentBuiltinPluginParameterTypesError,
     PluginParameterTypeMatchesBuiltinTypeError,
 )
+from dioptra.restapi.service_context import ServiceContext, ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
+)
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
+from dioptra.restapi.v1.workflows.schema import (
+    ResourceImportResolveNameConflictsStrategy,
+)
 from dioptra.task_engine.type_registry import BUILTIN_TYPES
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class PluginParameterTypeService(object):
-    """The service methods for registering and managing plugin parameter types
-    by their unique id."""
+def _plugin_parameter_type_response_data(
+    uow: UnitOfWork, types: Sequence[models.PluginTaskParameterType]
+) -> list[utils.PluginParameterTypeDict]:
+    """Assemble builder inputs without collapsing snapshots of the same resource."""
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        {type_.resource_id for type_ in types}, current_user
+    )
+    return [
+        utils.PluginParameterTypeDict(
+            plugin_task_parameter_type=type_,
+            has_draft=type_.resource_id in resource_ids_with_drafts,
+        )
+        for type_ in types
+    ]
+
+
+class PluginParameterTypeDraftServiceBase(DraftServiceBase):
+    """Form-ready parameter type projection shared by the draft endpoints."""
+
+    resource_type = EntityType.PLUGIN_TASK_PARAMETER_TYPE
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        return {
+            "name": draft.payload["resource_data"]["name"],
+            "description": draft.payload["resource_data"].get("description"),
+            "structure": draft.payload["resource_data"].get("structure"),
+            "group": utils.build_group_ref(draft.target_owner),
+        }
+
+
+class PluginParameterTypeDraftsService(
+    PluginParameterTypeDraftServiceBase, DraftsService
+):
+    """List and create parameter type drafts."""
+
+
+class PluginParameterTypeDraftsIdService(
+    PluginParameterTypeDraftServiceBase, DraftsIdService
+):
+    """Read, update, and delete parameter type drafts by draft ID."""
+
+
+class PluginParameterTypeIdDraftService(
+    PluginParameterTypeDraftServiceBase, ResourceDraftService
+):
+    """Manage the current user's modification draft for a parameter type."""
+
+
+class PluginParameterTypeDraftCommitService(ServiceContextService):
+    """Apply a parameter type draft using the normal resource write services."""
 
     @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the plugin parameter type service.
+    def __init__(
+        self,
+        context: ServiceContext,
+        create_service: "PluginParameterTypeService",
+        modify_service: "PluginParameterTypeIdService",
+    ) -> None:
+        super().__init__(context)
+        self._create_service = create_service
+        self._modify_service = modify_service
 
-        All arguments are provided via dependency injection.
+    def commit_draft(
+        self, draft: models.DraftResource, **kwargs
+    ) -> models.PluginTaskParameterType:
+        """Check the saved base and apply the payload; the workflow deletes the draft."""
+        data = draft.payload["resource_data"]
+        with self._uow():
+            resource_id = draft.payload["resource_id"]
+            if resource_id is None:
+                result = self._create_service.create(
+                    name=data["name"],
+                    description=data.get("description"),
+                    structure=data.get("structure"),
+                    group_id=draft.group_id,
+                    **kwargs,
+                )
+            else:
+                current = self._uow.type_repo.get_one(
+                    resource_id, repoutils.DeletionPolicy.NOT_DELETED
+                )
+                base = self._uow.type_repo.get_one_snapshot(
+                    resource_id,
+                    draft.payload["resource_snapshot_id"],
+                    repoutils.DeletionPolicy.NOT_DELETED,
+                )
+                if base.resource_snapshot_id != current.resource_snapshot_id:
+                    raise DraftResourceModificationsCommitError(
+                        resource_type=draft.resource_type,
+                        resource_id=resource_id,
+                        draft=draft,
+                        base_snapshot=base,
+                        curr_snapshot=current,
+                    )
+                result = self._modify_service.modify(
+                    plugin_parameter_type_id=resource_id,
+                    name=data["name"],
+                    description=data.get("description"),
+                    structure=data.get("structure"),
+                    group_id=draft.group_id,
+                    **kwargs,
+                )
+        return result["plugin_task_parameter_type"]
 
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
+
+class PluginParameterTypeImportService(ServiceContextService):
+    """Apply one import definition using the normal resource write services."""
+
+    @inject
+    def __init__(
+        self,
+        context: ServiceContext,
+        create_service: "PluginParameterTypeService",
+        modify_service: "PluginParameterTypeIdService",
+        name_service: "PluginParameterTypeNameService",
+    ) -> None:
+        super().__init__(context)
+        self._create_service = create_service
+        self._modify_service = modify_service
+        self._name_service = name_service
+
+    def import_resource(
+        self,
+        definition: dict[str, Any],
+        group_id: int,
+        conflict_strategy: ResourceImportResolveNameConflictsStrategy,
+        **kwargs,
+    ) -> models.PluginTaskParameterType:
+        """Resolve name conflicts within the enclosing import transaction."""
+        with self._uow():
+            existing = None
+            if conflict_strategy != ResourceImportResolveNameConflictsStrategy.FAIL:
+                existing = self._name_service.get(
+                    definition["name"], group_id=group_id, **kwargs
+                )
+            fields = {
+                "name": definition["name"],
+                "description": definition.get("description"),
+                "structure": definition.get("structure"),
+                "group_id": group_id,
+            }
+            if (
+                existing
+                and conflict_strategy
+                == ResourceImportResolveNameConflictsStrategy.UPDATE
+            ):
+                result = self._modify_service.modify(
+                    plugin_parameter_type_id=existing.resource_id, **fields, **kwargs
+                )
+            else:
+                if existing:
+                    self._modify_service.delete(existing.resource_id, **kwargs)
+                    self._uow.session.flush()
+                result = self._create_service.create(**fields, **kwargs)
+        return result["plugin_task_parameter_type"]
+
+
+class PluginParameterTypeSnapshotsService(ServiceContextService):
+    """Read parameter type history using the current resource response shape."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.PluginParameterTypeDict], int]:
+        """Get history, including deleted resources, or raise if missing."""
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get plugin parameter type snapshots", resource_id=resource_id)
+        types, count = self._uow.type_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            repoutils.DeletionPolicy.ANY,
+        )
+        return _plugin_parameter_type_response_data(self._uow, types), count
+
+
+class PluginParameterTypeSnapshotsIdService(ServiceContextService):
+    """Read a parameter type snapshot using the current resource response shape."""
+
+    def get(
+        self, resource_id: int, snapshot_id: int, **kwargs
+    ) -> utils.PluginParameterTypeDict:
+        """Get a snapshot, including deleted resources, or raise if missing."""
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get plugin parameter type snapshot",
+            resource_id=resource_id,
+            snapshot_id=snapshot_id,
+        )
+        type_ = self._uow.type_repo.get_one_snapshot(
+            resource_id, snapshot_id, repoutils.DeletionPolicy.ANY
+        )
+        return _plugin_parameter_type_response_data(self._uow, [type_])[0]
+
+
+class PluginParameterTypeService(ServiceContextService):
+    """The service methods for registering and managing plugin parameter types
+    by their unique id."""
 
     def create(
         self,
@@ -112,6 +312,8 @@ class PluginParameterTypeService(object):
 
         with self._uow(commit):
             self._uow.type_repo.create(new_plugin_parameter_type)
+            # Draft workflows defer committing, but response assembly needs IDs.
+            self._uow.session.flush()
 
         if commit:
             log.debug(
@@ -120,9 +322,9 @@ class PluginParameterTypeService(object):
                 name=new_plugin_parameter_type.name,
             )
 
-        return utils.PluginParameterTypeDict(
-            plugin_task_parameter_type=new_plugin_parameter_type, has_draft=False
-        )
+        return _plugin_parameter_type_response_data(
+            self._uow, [new_plugin_parameter_type]
+        )[0]
 
     def get(
         self,
@@ -173,62 +375,29 @@ class PluginParameterTypeService(object):
             else repoutils.DeletionPolicy.NOT_DELETED,
         )
 
-        plugin_parameter_types_dict: dict[int, utils.PluginParameterTypeDict] = {
-            plugin_parameter_type.resource_id: utils.PluginParameterTypeDict(
-                plugin_task_parameter_type=plugin_parameter_type, has_draft=False
-            )
-            for plugin_parameter_type in types
-        }
-
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            types,
-            current_user,
-        )
-
-        for resource_id in resource_ids_with_drafts:
-            plugin_parameter_types_dict[resource_id]["has_draft"] = True
-
-        return (
-            list(plugin_parameter_types_dict.values()),
-            total_num_types,
-        )
+        return _plugin_parameter_type_response_data(self._uow, types), total_num_types
 
 
-class PluginParameterTypeIdService(object):
+class PluginParameterTypeIdService(ServiceContextService):
     """The service methods for registering and managing plugin parameter type
     by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the plugin parameter type service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
         plugin_parameter_type_id: int,
-        error_if_not_found: bool = False,
         **kwargs,
-    ) -> utils.PluginParameterTypeDict | None:
+    ) -> utils.PluginParameterTypeDict:
         """Fetch a plugin parameter type by its unique id.
 
         Args:
             plugin_parameter_type_id: The unique id of the plugin parameter
                 type.
-            error_if_not_found: If True, raise an error if the plugin parameter
-                type is not found. Defaults to False.
 
         Returns:
-            The plugin parameter type object if found, otherwise None.
+            The plugin parameter type response data, including deleted resources.
 
         Raises:
-            EntityDoesNotExistError: If the plugin parameter type
-                is not found and `error_if_not_found` is True.
+            EntityDoesNotExistError: If the plugin parameter type is not found.
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug(
@@ -236,26 +405,13 @@ class PluginParameterTypeIdService(object):
             plugin_parameter_type_id=plugin_parameter_type_id,
         )
 
-        plugin_parameter_type = self._uow.type_repo.get(
+        plugin_parameter_type = self._uow.type_repo.get_one(
             plugin_parameter_type_id, repoutils.DeletionPolicy.ANY
         )
 
-        if plugin_parameter_type is None:
-            if error_if_not_found:
-                raise EntityDoesNotExistError(
-                    EntityType.PLUGIN_TASK_PARAMETER_TYPE,
-                    plugin_parameter_type_id=plugin_parameter_type_id,
-                )
-
-            return None
-
-        has_draft = self._uow.drafts_repo.has_draft_modification(
-            plugin_parameter_type, current_user
-        )
-
-        return utils.PluginParameterTypeDict(
-            plugin_task_parameter_type=plugin_parameter_type, has_draft=has_draft
-        )
+        return _plugin_parameter_type_response_data(self._uow, [plugin_parameter_type])[
+            0
+        ]
 
     def modify(
         self,
@@ -263,10 +419,9 @@ class PluginParameterTypeIdService(object):
         name: str,
         structure: dict[str, Any] | None,
         description: str | None,
-        error_if_not_found: bool = False,
         commit: bool = True,
         **kwargs,
-    ) -> utils.PluginParameterTypeDict | None:
+    ) -> utils.PluginParameterTypeDict:
         """Modify a plugin parameter type.
 
         Args:
@@ -276,29 +431,22 @@ class PluginParameterTypeIdService(object):
             structure: Optional JSON-type field for further constraining a
                 type's structure.
             description: The new description of the plugin parameter type.
-            error_if_not_found: If True, raise an error if the group is not
-                found. Defaults to False.
             commit: If True, commit the transaction. Defaults to True.
 
         Returns:
             The updated plugin parameter type object.
 
         Raises:
-            EntityDoesNotExistError: If the plugin parameter type
-                is not found and `error_if_not_found` is True.
+            EntityDoesNotExistError: If the plugin parameter type is not found.
+            EntityDeletedError: If the plugin parameter type is deleted.
             EntityExistsError: If the plugin parameter type
                 name already exists.
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        plugin_parameter_type_dict = self.get(
-            plugin_parameter_type_id, error_if_not_found=error_if_not_found, log=log
+        plugin_parameter_type = self._uow.type_repo.get_one(
+            plugin_parameter_type_id, repoutils.DeletionPolicy.NOT_DELETED
         )
-
-        if plugin_parameter_type_dict is None:
-            return None
-
-        plugin_parameter_type = plugin_parameter_type_dict["plugin_task_parameter_type"]
 
         if name.strip().lower() in BUILTIN_TYPES:
             log.debug(
@@ -318,6 +466,7 @@ class PluginParameterTypeIdService(object):
 
         with self._uow(commit):
             self._uow.type_repo.create_snapshot(new_plugin_parameter_type)
+            self._uow.session.flush()
 
         if commit:
             log.debug(
@@ -328,9 +477,9 @@ class PluginParameterTypeIdService(object):
                 description=description,
             )
 
-        return utils.PluginParameterTypeDict(
-            plugin_task_parameter_type=new_plugin_parameter_type, has_draft=False
-        )
+        return _plugin_parameter_type_response_data(
+            self._uow, [new_plugin_parameter_type]
+        )[0]
 
     def delete(
         self, plugin_parameter_type_id: int, commit: bool = True, **kwargs
@@ -359,19 +508,8 @@ class PluginParameterTypeIdService(object):
         }
 
 
-class PluginParameterTypeNameService(object):
+class PluginParameterTypeNameService(ServiceContextService):
     """The service methods for managing plugin parameter types by their name."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the builtin plugin parameter type service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
@@ -408,19 +546,8 @@ class PluginParameterTypeNameService(object):
         return plugin_parameter_type
 
 
-class BuiltinPluginParameterTypeService(object):
+class BuiltinPluginParameterTypeService(ServiceContextService):
     """The service methods for registering the built-in plugin parameter types"""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the builtin plugin parameter type service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,

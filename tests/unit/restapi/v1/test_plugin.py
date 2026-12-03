@@ -1720,7 +1720,11 @@ def test_manage_existing_plugin_file_draft(
         "resource_id": plugin_file["id"],
         "resource_snapshot_id": plugin_file["snapshot"],
         "num_other_drafts": 0,
-        "payload": draft,
+        "payload": {
+            **draft,
+            "tasks": {"functions": [], "artifacts": []},
+            "plugin": plugin_file["plugin"],
+        },
     }
     draft_mod_expected = {
         "user_id": auth_account["id"],
@@ -1728,7 +1732,11 @@ def test_manage_existing_plugin_file_draft(
         "resource_id": plugin_file["id"],
         "resource_snapshot_id": plugin_file["snapshot"],
         "num_other_drafts": 0,
-        "payload": draft_mod,
+        "payload": {
+            **draft_mod,
+            "tasks": {"functions": [], "artifacts": []},
+            "plugin": plugin_file["plugin"],
+        },
     }
 
     # Run routine: existing resource drafts tests
@@ -1769,6 +1777,11 @@ def test_manage_new_plugin_file_drafts(
     """
     # Requests data
     plugin_id = registered_plugins["plugin1"]["id"]
+    plugin_ref = {
+        key: registered_plugins["plugin1"][key]
+        for key in ("id", "name", "group", "deleted")
+    }
+    plugin_ref["url"] = f"/api/v1/plugins/{plugin_id}"
     contents = textwrap.dedent(
         """from dioptra import pyplugs
 
@@ -1803,17 +1816,29 @@ def test_manage_new_plugin_file_drafts(
     draft1_expected = {
         "user_id": auth_account["id"],
         "group_id": group_id,
-        "payload": drafts["draft1"],
+        "payload": {
+            **drafts["draft1"],
+            "tasks": {"functions": [], "artifacts": []},
+            "plugin": plugin_ref,
+        },
     }
     draft2_expected = {
         "user_id": auth_account["id"],
         "group_id": group_id,
-        "payload": drafts["draft2"],
+        "payload": {
+            **drafts["draft2"],
+            "tasks": {"functions": [], "artifacts": []},
+            "plugin": plugin_ref,
+        },
     }
     draft1_mod_expected = {
         "user_id": auth_account["id"],
         "group_id": group_id,
-        "payload": draft1_mod,
+        "payload": {
+            **draft1_mod,
+            "tasks": {"functions": [], "artifacts": []},
+            "plugin": plugin_ref,
+        },
     }
 
     # Run routine: new resource drafts tests
@@ -1928,7 +1953,6 @@ def test_manage_plugin_file_snapshots(
         plugin_id,
         resource_to_rename=plugin_file_to_rename.copy(),
         modified_resource=modified_plugin_file.copy(),
-        drop_additional_fields=["plugin"],
     )
 
 

@@ -29,19 +29,9 @@ from injector import inject
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
-from dioptra.restapi.routes import V1_MODELS_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.schemas import IdStatusResponseSchema
-from dioptra.restapi.v1.shared.drafts.controller import (
-    generate_resource_drafts_endpoint,
-    generate_resource_drafts_id_endpoint,
-    generate_resource_id_draft_endpoint,
-)
-from dioptra.restapi.v1.shared.snapshots.controller import (
-    generate_resource_snapshots_endpoint,
-    generate_resource_snapshots_id_endpoint,
-)
 from dioptra.restapi.v1.shared.tags.controller import (
     generate_resource_tags_endpoint,
     generate_resource_tags_id_endpoint,
@@ -58,7 +48,6 @@ from .schema import (
     ModelVersionSchema,
 )
 from .service import (
-    MODEL_SEARCHABLE_FIELDS,
     ModelIdService,
     ModelIdVersionsNumberService,
     ModelIdVersionsService,
@@ -334,40 +323,6 @@ class ModelIdVersionsNumberEndpoint(Resource):
         )
         return utils.build_model_version(model)
 
-
-ModelDraftResource = generate_resource_drafts_endpoint(
-    api,
-    resource_type=EntityType.ML_MODEL,
-    route_prefix=V1_MODELS_ROUTE,
-    request_schema=ModelSchema,
-)
-ModelDraftIdResource = generate_resource_drafts_id_endpoint(
-    api,
-    resource_type=EntityType.ML_MODEL,
-    request_schema=ModelSchema(exclude=["groupId"]),
-)
-ModelIdDraftResource = generate_resource_id_draft_endpoint(
-    api,
-    resource_type=EntityType.ML_MODEL,
-    request_schema=ModelSchema(exclude=["groupId"]),
-)
-
-ModelSnapshotsResource = generate_resource_snapshots_endpoint(
-    api=api,
-    resource_model=models.MlModel,
-    resource_type=EntityType.ML_MODEL,
-    route_prefix=V1_MODELS_ROUTE,
-    searchable_fields=MODEL_SEARCHABLE_FIELDS,
-    page_schema=ModelPageSchema,
-    build_fn=utils.build_model,
-)
-ModelSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
-    api=api,
-    resource_model=models.MlModel,
-    resource_type=EntityType.ML_MODEL,
-    response_schema=ModelSchema,
-    build_fn=utils.build_model,
-)
 
 ModelTagsResource = generate_resource_tags_endpoint(
     api=api,

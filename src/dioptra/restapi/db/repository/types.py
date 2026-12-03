@@ -204,6 +204,49 @@ class TypeRepository:
             self.session, PluginTaskParameterType, resource_id, deletion_policy
         )
 
+    def get_one_snapshot(
+        self,
+        resource_id: int,
+        snapshot_id: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> PluginTaskParameterType:
+        """Get a specific snapshot belonging to the given parameter type resource."""
+        utils.assert_resource_exists(
+            self.session,
+            resource_id,
+            deletion_policy,
+            resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
+        )
+        return utils.get_one_snapshot(
+            self.session,
+            PluginTaskParameterType,
+            resource_id,
+            snapshot_id,
+            deletion_policy,
+            resource_type=EntityType.PLUGIN_TASK_PARAMETER_TYPE,
+        )
+
+    def get_snapshots_paged(
+        self,
+        resource_id: int,
+        filters: list[dict],
+        page_start: int,
+        page_length: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> tuple[Sequence[PluginTaskParameterType], int]:
+        """Get parameter type history and its count, oldest snapshots first."""
+        return utils.get_snapshots_paged(
+            self.session,
+            PluginTaskParameterType,
+            resource_id,
+            EntityType.PLUGIN_TASK_PARAMETER_TYPE,
+            self.SEARCHABLE_FIELDS,
+            filters,
+            page_start,
+            page_length,
+            deletion_policy,
+        )
+
     @overload
     def get_by_name(  # type: ignore[overload-overlap]
         self,

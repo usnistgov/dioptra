@@ -368,6 +368,8 @@ def get_one_snapshot(
     resource: int | m.Resource,
     snapshot: int | m.ResourceSnapshot,
     deletion_policy: DeletionPolicy,
+    *,
+    resource_type: EntityType | None = None,
 ) -> ResourceT:
     """
     Get the a specific resource snapshot given the resource snapshot ID; require that
@@ -379,6 +381,7 @@ def get_one_snapshot(
             of resource to get
         resource: A resource or integer resource ID
         snapshot: A resource snapshot or integer snapshot ID
+        resource_type: Entity type for errors when the snapshot ID is not found.
         deletion_policy: Whether to look at deleted resources, non-deleted
             resources, or all resources
 
@@ -419,7 +422,7 @@ def get_one_snapshot(
     assert_exists(
         deletion_policy,
         existence_result,
-        get_resource_type(snapshot_obj or snapshot),
+        resource_type or get_resource_type(snapshot_obj or snapshot),
         resource_id,
         snapshot_id=snapshot_id,
     )
@@ -428,6 +431,54 @@ def get_one_snapshot(
     # latest can't be None here.
     assert snapshot_obj is not None
     return snapshot_obj
+
+
+def get_snapshots_paged(
+    session: CompatibleSession[S],
+    snap_class: typing.Type[ResourceT],
+    resource_id: int,
+    resource_type: EntityType,
+    searchable_fields: dict[str, typing.Any],
+    filters: list[dict],
+    page_start: int,
+    page_length: int,
+    deletion_policy: DeletionPolicy,
+    *,
+    snapshot_filter: sa.ColumnElement[bool] | None = None,
+) -> tuple[Sequence[ResourceT], int]:
+    """Get a resource's history, ordered by creation time and snapshot ID.
+
+    Unlike resource collection queries, this includes historical snapshots.
+    The resource must exist and satisfy the deletion policy even when the
+    search matches no snapshots. Nonpositive page lengths mean unlimited.
+    An optional snapshot_filter scopes both the count and page to an association.
+    """
+    assert_resource_exists(
+        session, resource_id, deletion_policy, resource_type=resource_type
+    )
+    criteria = [snap_class.resource_id == resource_id]
+    if snapshot_filter is not None:
+        criteria.append(snapshot_filter)
+    sql_filter = construct_sql_query_filters(filters, searchable_fields)
+    if sql_filter is not None:
+        criteria.append(sql_filter)
+
+    count = session.scalar(
+        sa.select(sa.func.count()).select_from(snap_class).where(*criteria)
+    )
+    assert count is not None
+    if count == 0:
+        return [], count
+
+    stmt = (
+        sa.select(snap_class)
+        .where(*criteria)
+        .order_by(snap_class.created_on, snap_class.resource_snapshot_id)
+        .offset(page_start)
+    )
+    if page_length > 0:
+        stmt = stmt.limit(page_length)
+    return session.scalars(stmt).unique().all(), count
 
 
 def get_one_latest_child_snapshot(
@@ -1278,6 +1329,7 @@ __all__ = [
     "get_one_latest_snapshot",
     "get_one_resource",
     "get_one_snapshot",
+    "get_snapshots_paged",
     "get_resource_lock_types",
     "get_snapshot_by_name",
     "set_resource_children",

@@ -2023,9 +2023,8 @@ def test_manage_job_snapshots(
     # Run routine: resource snapshots tests
     routines.run_resource_snapshots_tests(
         dioptra_client.jobs.snapshots,
-        resource_to_rename=job_to_change_status,
-        modified_resource=modified_job,
-        drop_additional_fields=["artifacts"],
+        resource_to_rename=job_to_change_status.copy(),
+        modified_resource=modified_job.copy(),
     )
 
 

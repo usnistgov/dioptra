@@ -30,6 +30,7 @@ from dioptra.restapi.v1.schemas import (
     generate_base_resource_ref_schema,
     generate_base_resource_schema,
 )
+from dioptra.restapi.v1.shared.drafts.schema import generate_draft_response_schemas
 
 ExperimentRefBaseSchema = generate_base_resource_ref_schema("Experiment")
 ExperimentSnapshotRefBaseSchema = generate_base_resource_ref_schema(
@@ -93,6 +94,13 @@ class ExperimentSchema(ExperimentMutableFieldsSchema, ExperimentBaseSchema):  # 
         metadata={"description": "List of associated Entrypoint resources."},
         dump_only=True,
     )
+
+
+ExperimentDraftResponseSchema, ExperimentDraftPageSchema = (
+    generate_draft_response_schemas(
+        ExperimentSchema, payload_fields=("name", "description", "group", "entrypoints")
+    )
+)
 
 
 class ExperimentDraftSchema(ExperimentMutableFieldsSchema, ExperimentBaseSchema):  # type: ignore

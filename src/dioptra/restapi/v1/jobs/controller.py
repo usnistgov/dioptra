@@ -27,8 +27,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.jobs import JobRepository
 from dioptra.restapi.routes import V1_JOBS_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -70,6 +68,8 @@ from .service import (
     JobIdStatusService,
     JobLogService,
     JobService,
+    JobSnapshotsIdService,
+    JobSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -476,19 +476,18 @@ class JobIdLogEndpoint(Resource):
 
 JobSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Job,
     resource_type=EntityType.JOB,
     route_prefix=V1_JOBS_ROUTE,
-    searchable_fields=JobRepository.SEARCHABLE_FIELDS,
     page_schema=JobPageSchema,
     build_fn=utils.build_job,
+    service_type=JobSnapshotsService,
 )
 JobSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Job,
     resource_type=EntityType.JOB,
     response_schema=JobSchema,
     build_fn=utils.build_job,
+    service_type=JobSnapshotsIdService,
 )
 
 JobTagsResource = generate_resource_tags_endpoint(

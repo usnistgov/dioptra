@@ -16,37 +16,111 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform queue endpoint operations."""
 
+from collections.abc import Sequence
 from typing import Any
 
 import structlog
 from flask_login import current_user
-from injector import inject
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils import DeletionPolicy
 from dioptra.restapi.db.unit_of_work import UnitOfWork
-from dioptra.restapi.errors import EntityDoesNotExistError
+from dioptra.restapi.service_context import ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
+)
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class QueueService(object):
+def _queue_response_data(
+    uow: UnitOfWork, queues: Sequence[models.Queue]
+) -> list[utils.QueueDict]:
+    """Assemble builder inputs without collapsing snapshots of the same resource."""
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        {queue.resource_id for queue in queues}, current_user
+    )
+    return [
+        utils.QueueDict(
+            queue=queue, has_draft=queue.resource_id in resource_ids_with_drafts
+        )
+        for queue in queues
+    ]
+
+
+class QueueDraftServiceBase(DraftServiceBase):
+    """Form-ready queue draft projection shared by the three draft endpoints."""
+
+    resource_type = EntityType.QUEUE
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        return {
+            "name": draft.payload["resource_data"]["name"],
+            "description": draft.payload["resource_data"].get("description"),
+            "group": utils.build_group_ref(draft.target_owner),
+        }
+
+
+class QueueDraftsService(QueueDraftServiceBase, DraftsService):
+    """List and create queue drafts."""
+
+
+class QueueDraftsIdService(QueueDraftServiceBase, DraftsIdService):
+    """Read, update, and delete queue drafts by draft ID."""
+
+
+class QueueIdDraftService(QueueDraftServiceBase, ResourceDraftService):
+    """Manage the current user's modification draft for a queue."""
+
+
+class QueueSnapshotsService(ServiceContextService):
+    """Read queue history using the same response inputs as current queues."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.QueueDict], int]:
+        """Get queue history, including deleted resources, or raise if missing."""
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get queue snapshots", resource_id=resource_id)
+        queues, count = self._uow.queue_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        return _queue_response_data(self._uow, queues), count
+
+
+class QueueSnapshotsIdService(ServiceContextService):
+    """Read a specific queue snapshot using the current queue response shape."""
+
+    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> utils.QueueDict:
+        """Get a queue snapshot, including deleted resources, or raise if missing."""
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get queue snapshot", resource_id=resource_id, snapshot_id=snapshot_id
+        )
+        queue = self._uow.queue_repo.get_one_snapshot(
+            resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        return _queue_response_data(self._uow, [queue])[0]
+
+
+class QueueService(ServiceContextService):
     """The service methods for registering and managing queues by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the queue service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def create(
         self,
@@ -85,13 +159,15 @@ class QueueService(object):
 
         with self._uow(commit):
             self._uow.queue_repo.create(new_queue)
+            # Draft workflows defer committing, but response assembly needs IDs.
+            self._uow.session.flush()
         log.debug(
             "Queue registration successful",
             queue_id=new_queue.resource_id,
             name=new_queue.name,
         )
 
-        return utils.QueueDict(queue=new_queue, has_draft=False)
+        return _queue_response_data(self._uow, [new_queue])[0]
 
     def get(
         self,
@@ -138,119 +214,62 @@ class QueueService(object):
             DeletionPolicy.ANY if show_deleted else DeletionPolicy.NOT_DELETED,
         )
 
-        queues_dict: dict[int, utils.QueueDict] = {
-            queue.resource_id: utils.QueueDict(queue=queue, has_draft=False)
-            for queue in queues
-        }
-
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            queues,
-            current_user,
-        )
-        for resource_id in resource_ids_with_drafts:
-            queues_dict[resource_id]["has_draft"] = True
-
-        return list(queues_dict.values()), total_num_queues
+        return _queue_response_data(self._uow, queues), total_num_queues
 
 
-class QueueIdService(object):
+class QueueIdService(ServiceContextService):
     """The service methods for registering and managing queues by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the queue service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
         queue_id: int,
-        error_if_not_found: bool = False,
         **kwargs,
-    ) -> utils.QueueDict | None:
+    ) -> utils.QueueDict:
         """Fetch a queue by its unique id.
 
         Args:
             queue_id: The unique id of the queue.
-            error_if_not_found: If True, raise an error if the queue is not found.
-                Defaults to False.
 
         Returns:
-            The queue object if found, otherwise None.
+            The queue response data, including deleted queues.
 
         Raises:
-            ResourceNotFoundError: If the queue is not found and `error_if_not_found`
-                is True.
-            ResourceDeletedError: If the queue is deleted and `error_if_not_found`
-                is True.
+            EntityDoesNotExistError: If the queue is not found.
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug("Get queue by id", queue_id=queue_id)
 
-        queue = self._uow.queue_repo.get(queue_id, DeletionPolicy.ANY)
+        queue = self._uow.queue_repo.get_one(queue_id, DeletionPolicy.ANY)
 
-        if not queue:
-            if error_if_not_found:
-                raise EntityDoesNotExistError(EntityType.QUEUE, resource_id=queue_id)
-            else:
-                return None
-
-        has_draft = self._uow.drafts_repo.has_draft_modification(
-            queue,
-            current_user,
-        )
-
-        return utils.QueueDict(queue=queue, has_draft=has_draft)
+        return _queue_response_data(self._uow, [queue])[0]
 
     def modify(
         self,
         queue_id: int,
         name: str,
         description: str,
-        error_if_not_found: bool = False,
         commit: bool = True,
         **kwargs,
-    ) -> utils.QueueDict | None:
+    ) -> utils.QueueDict:
         """Modify a queue.
 
         Args:
             queue_id: The unique id of the queue.
             name: The new name of the queue.
             description: The new description of the queue.
-            error_if_not_found: If True, raise an error if the group is not found.
-                Defaults to False.
             commit: If True, commit the transaction. Defaults to True.
 
         Returns:
             The updated queue object.
 
         Raises:
-            ResourceNotFoundError: If the queue is not found and `error_if_not_found`
-                is True.
-            ResourceDeletedError: If the queue is deleted and `error_if_not_found`
-                is True.
+            EntityDoesNotExistError: If the queue is missing.
+            EntityDeletedError: If the queue is deleted.
             EntityExistsError: If the queue name already exists.
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        queue = self._uow.queue_repo.get(queue_id, DeletionPolicy.ANY)
-
-        if not queue:
-            if error_if_not_found:
-                raise EntityDoesNotExistError(EntityType.QUEUE, resource_id=queue_id)
-            else:
-                return None
-        elif queue.resource.is_deleted:
-            if error_if_not_found:
-                # treat "deleted" as if "not found"?
-                raise EntityDoesNotExistError(EntityType.QUEUE, resource_id=queue_id)
-            else:
-                return None
+        queue = self._uow.queue_repo.get_one(queue_id, DeletionPolicy.NOT_DELETED)
 
         new_queue = models.Queue(
             name=name,
@@ -261,6 +280,7 @@ class QueueIdService(object):
 
         with self._uow(commit):
             self._uow.queue_repo.create_snapshot(new_queue)
+            self._uow.session.flush()
 
         log.debug(
             "Queue modification successful",
@@ -269,7 +289,7 @@ class QueueIdService(object):
             description=description,
         )
 
-        return utils.QueueDict(queue=new_queue, has_draft=False)
+        return _queue_response_data(self._uow, [new_queue])[0]
 
     def delete(self, queue_id: int, **kwargs) -> dict[str, Any]:
         """Delete a queue.
@@ -293,106 +313,3 @@ class QueueIdService(object):
         log.debug("Queue deleted", queue_id=queue_id)
 
         return {"status": "Success", "queue_id": queue_id}
-
-
-class QueueIdsService(object):
-    """The service methods for retrieving queues from a list of ids."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork):
-        """Initialize the queue IDs service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
-
-    def get(
-        self,
-        queue_ids: list[int],
-        error_if_not_found: bool = False,
-        **kwargs,
-    ) -> list[models.Queue]:
-        """Fetch a list of queues by their unique ids.
-
-        Args:
-            queue_ids: The unique ids of the queues.
-            error_if_not_found: If True, raise an error if any queues are not found.
-                Defaults to False.
-
-        Returns:
-            The queue objects if found, otherwise None.
-
-        Raises:
-            ResourceNotFoundError: If any queues are not found and `error_if_not_found`
-                is True.
-        """
-        log: BoundLogger = kwargs.get("log", LOGGER.new())
-        log.debug("Get queue by id", queue_ids=queue_ids)
-
-        # More complex situation here where some queues could be deleted and
-        # some may not exist at all.  For now, just treat both as not existing.
-        queues = self._uow.queue_repo.get(queue_ids, DeletionPolicy.NOT_DELETED)
-
-        if len(queues) != len(queue_ids) and error_if_not_found:
-            queue_ids_missing = set(queue_ids) - {queue.resource_id for queue in queues}
-            log.debug("Queue not found", queue_ids=list(queue_ids_missing))
-            raise EntityDoesNotExistError(
-                EntityType.QUEUE, resource_ids=queue_ids_missing
-            )
-
-        return list(queues)
-
-
-class QueueNameService(object):
-    """The service methods for managing queues by their name."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork):
-        """Initialize the queue name service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
-
-    def get(
-        self,
-        name: str,
-        group_id: int,
-        error_if_not_found: bool = False,
-        **kwargs,
-    ) -> models.Queue | None:
-        """Fetch a queue by its name.
-
-        Args:
-            name: The name of the queue.
-            group_id: The group id of the queue.
-            error_if_not_found: If True, raise an error if the queue is not found.
-                Defaults to False.
-
-        Returns:
-            The queue object if found, otherwise None.
-
-        Raises:
-            EntityDoesNotExistError: If the queue is not found and `error_if_not_found`
-                is True.
-        """
-        log: BoundLogger = kwargs.get("log", LOGGER.new())
-        log.debug("Get queue by name", queue_name=name, group_id=group_id)
-
-        queue = self._uow.queue_repo.get_by_name(
-            name, group_id, DeletionPolicy.NOT_DELETED
-        )
-
-        if queue is None:
-            if error_if_not_found:
-                raise EntityDoesNotExistError(EntityType.QUEUE, name=name)
-
-            return None
-
-        return queue

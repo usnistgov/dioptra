@@ -27,8 +27,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.experiments import ExperimentRepository
 from dioptra.restapi.routes import V1_EXPERIMENTS_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -65,6 +63,8 @@ from dioptra.restapi.v1.shared.tags.controller import (
 )
 
 from .schema import (
+    ExperimentDraftPageSchema,
+    ExperimentDraftResponseSchema,
     ExperimentDraftSchema,
     ExperimentGetQueryParameters,
     ExperimentMetricsGetQueryParameters,
@@ -73,10 +73,15 @@ from .schema import (
     ExperimentSchema,
 )
 from .service import (
+    ExperimentDraftsIdService,
+    ExperimentDraftsService,
+    ExperimentIdDraftService,
     ExperimentIdEntrypointsIdService,
     ExperimentIdEntrypointsService,
     ExperimentIdService,
     ExperimentService,
+    ExperimentSnapshotsIdService,
+    ExperimentSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -634,33 +639,39 @@ ExperimentDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.EXPERIMENT,
     route_prefix=V1_EXPERIMENTS_ROUTE,
     request_schema=ExperimentDraftSchema,
+    service_type=ExperimentDraftsService,
+    response_schema=ExperimentDraftResponseSchema,
+    page_schema=ExperimentDraftPageSchema,
 )
 ExperimentDraftIdResource = generate_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.EXPERIMENT,
     request_schema=ExperimentDraftSchema(exclude=["groupId"]),
+    service_type=ExperimentDraftsIdService,
+    response_schema=ExperimentDraftResponseSchema,
 )
 ExperimentIdDraftResource = generate_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.EXPERIMENT,
     request_schema=ExperimentDraftSchema(exclude=["groupId"]),
+    service_type=ExperimentIdDraftService,
+    response_schema=ExperimentDraftResponseSchema,
 )
 
 ExperimentSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Experiment,
     resource_type=EntityType.EXPERIMENT,
     route_prefix=V1_EXPERIMENTS_ROUTE,
-    searchable_fields=ExperimentRepository.SEARCHABLE_FIELDS,
     page_schema=ExperimentPageSchema,
     build_fn=utils.build_experiment,
+    service_type=ExperimentSnapshotsService,
 )
 ExperimentSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Experiment,
     resource_type=EntityType.EXPERIMENT,
     response_schema=ExperimentSchema,
     build_fn=utils.build_experiment,
+    service_type=ExperimentSnapshotsIdService,
 )
 
 ExperimentTagsResource = generate_resource_tags_endpoint(

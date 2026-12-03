@@ -19,8 +19,6 @@
 from typing import Any, Callable, Final, Iterable, Optional, TypedDict, cast
 from urllib.parse import urlencode, urlunparse
 
-from marshmallow import Schema
-
 from dioptra.restapi import errors
 from dioptra.restapi.db import models
 from dioptra.restapi.routes import V1_ROOT
@@ -964,11 +962,15 @@ def require_artifact_location(artifact: models.Artifact) -> models.ArtifactLocat
     return location
 
 
-def build_artifact(artifact_dict: ArtifactDict) -> dict[str, Any]:
+def build_artifact(
+    artifact_dict: ArtifactDict, *, snapshot_contents: bool = False
+) -> dict[str, Any]:
     """Build an Artifact response dictionary.
 
     Args:
-        artifact_dict: Artifact snapshot and its draft status.
+        artifact_dict: The selected artifact and its response context.
+        snapshot_contents: Link fileUrl to the selected snapshot's contents rather
+            than the current resource's contents. Defaults to False.
 
     Returns:
         The Artifact response dictionary.
@@ -979,6 +981,9 @@ def build_artifact(artifact_dict: ArtifactDict) -> dict[str, Any]:
     artifact = artifact_dict["artifact"]
     location = require_artifact_location(artifact)
     has_draft = artifact_dict.get("has_draft")
+    contents_route = f"{ARTIFACTS}/{artifact.resource_id}"
+    if snapshot_contents:
+        contents_route += f"/snapshots/{artifact.resource_snapshot_id}"
 
     data = {
         "id": artifact.resource_id,
@@ -998,7 +1003,7 @@ def build_artifact(artifact_dict: ArtifactDict) -> dict[str, Any]:
         "file_size": artifact.file_size,
         "deleted": artifact.resource.is_deleted,
         "task": build_artifact_artifact_task(artifact=artifact),
-        "file_url": build_url(f"{ARTIFACTS}/{artifact.resource_id}/contents"),
+        "file_url": build_url(f"{contents_route}/contents"),
     }
 
     if has_draft is not None:
@@ -1273,26 +1278,12 @@ def build_plugin_parameter_type(
     return data
 
 
-def build_resource_draft(
+def build_draft_envelope(
     draft: models.DraftResource,
-    draft_schema: type[Schema] | Schema,
+    payload: dict[str, Any],
     num_other_drafts: int | None = None,
 ) -> dict[str, Any]:
-    """Build a Draft response dictionary for a resource.
-
-    Args:
-        draft: The Draft object to convert into a Draft response dictionary.
-
-    Returns:
-        The Draft response dictionary.
-    """
-
-    if isinstance(draft_schema, Schema):
-        schema = draft_schema
-    else:
-        schema = draft_schema()
-    payload = schema.dump(draft.payload["resource_data"])
-
+    """Build draft metadata around a payload prepared by a resource adapter."""
     metadata = {}
     if num_other_drafts is not None:
         metadata["num_other_drafts"] = num_other_drafts

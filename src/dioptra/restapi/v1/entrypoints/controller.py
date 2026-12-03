@@ -28,7 +28,6 @@ from injector import inject
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.entrypoints import EntrypointRepository
 from dioptra.restapi.routes import V1_ENTRYPOINTS_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -58,6 +57,8 @@ from .schema import (
     EntrypointArtifactPluginMutableFieldsSchema,
     EntrypointConfigRequestSchema,
     EntrypointConfigResponseSchema,
+    EntrypointDraftPageSchema,
+    EntrypointDraftResponseSchema,
     EntrypointDraftSchema,
     EntrypointGetQueryParameters,
     EntrypointLintResponseSchema,
@@ -74,8 +75,11 @@ from .schema import (
 from .service import (
     DynamicGlobalParametersService,
     EntrypointConfigService,
+    EntrypointDraftsIdService,
+    EntrypointDraftsService,
     EntrypointIdArtifactPluginsIdService,
     EntrypointIdArtifactPluginsService,
+    EntrypointIdDraftService,
     EntrypointIdPluginsIdService,
     EntrypointIdPluginsService,
     EntrypointIdQueuesIdService,
@@ -83,6 +87,8 @@ from .service import (
     EntrypointIdService,
     EntrypointService,
     EntrypointSnapshotIdService,
+    EntrypointSnapshotsIdService,
+    EntrypointSnapshotsService,
     SwapsRetrievalService,
 )
 
@@ -873,33 +879,39 @@ EntrypointDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.ENTRY_POINT,
     route_prefix=V1_ENTRYPOINTS_ROUTE,
     request_schema=EntrypointDraftSchema,
+    service_type=EntrypointDraftsService,
+    response_schema=EntrypointDraftResponseSchema,
+    page_schema=EntrypointDraftPageSchema,
 )
 EntrypointDraftIdResource = generate_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.ENTRY_POINT,
     request_schema=EntrypointDraftSchema(exclude=["groupId"]),
+    service_type=EntrypointDraftsIdService,
+    response_schema=EntrypointDraftResponseSchema,
 )
 EntrypointIdDraftResource = generate_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.ENTRY_POINT,
     request_schema=EntrypointDraftSchema(exclude=["groupId", "pluginIds"]),
+    service_type=EntrypointIdDraftService,
+    response_schema=EntrypointDraftResponseSchema,
 )
 
 EntrypointSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.EntryPoint,
     resource_type=EntityType.ENTRY_POINT,
     route_prefix=V1_ENTRYPOINTS_ROUTE,
-    searchable_fields=EntrypointRepository.SEARCHABLE_FIELDS,
     page_schema=EntrypointPageSchema,
     build_fn=utils.build_entrypoint,
+    service_type=EntrypointSnapshotsService,
 )
 EntrypointSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.EntryPoint,
     resource_type=EntityType.ENTRY_POINT,
     response_schema=EntrypointSchema,
     build_fn=utils.build_entrypoint,
+    service_type=EntrypointSnapshotsIdService,
 )
 
 EntrypointTagsResource = generate_resource_tags_endpoint(

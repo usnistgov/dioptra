@@ -21,6 +21,7 @@ import shutil
 import tempfile
 import uuid
 from collections.abc import Iterable
+from functools import partial
 from pathlib import Path
 from typing import cast
 from urllib.parse import unquote
@@ -35,7 +36,6 @@ from structlog.stdlib import BoundLogger
 from werkzeug.wsgi import ClosingIterator
 
 from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.artifacts import ArtifactRepository
 from dioptra.restapi.errors import QueryParameterValidationError
 from dioptra.restapi.routes import V1_ARTIFACTS_ROUTE
 from dioptra.restapi.utils import validate_artifact_child_path
@@ -60,6 +60,8 @@ from .service import (
     ArtifactIdService,
     ArtifactService,
     ArtifactSnapshotIdService,
+    ArtifactSnapshotsIdService,
+    ArtifactSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -339,19 +341,18 @@ class ArtifactSnapshotIdContentsEndpoint(Resource):
 
 ArtifactSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Artifact,
     resource_type=EntityType.ARTIFACT,
     route_prefix=V1_ARTIFACTS_ROUTE,
-    searchable_fields=ArtifactRepository.SEARCHABLE_FIELDS,
     page_schema=ArtifactPageSchema,
-    build_fn=utils.build_artifact,
+    build_fn=partial(utils.build_artifact, snapshot_contents=True),
+    service_type=ArtifactSnapshotsService,
 )
 ArtifactSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Artifact,
     resource_type=EntityType.ARTIFACT,
     response_schema=ArtifactSchema,
-    build_fn=utils.build_artifact,
+    build_fn=partial(utils.build_artifact, snapshot_contents=True),
+    service_type=ArtifactSnapshotsIdService,
 )
 
 

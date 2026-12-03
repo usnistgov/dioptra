@@ -15,6 +15,8 @@
 # ACCESS THE FULL CC BY 4.0 LICENSE HERE:
 # https://creativecommons.org/licenses/by/4.0/legalcode
 import contextlib
+from collections.abc import Iterator
+from dataclasses import dataclass
 from types import TracebackType
 from typing import Type
 
@@ -31,6 +33,13 @@ from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.db.repository.queues import QueueRepository
 from dioptra.restapi.db.repository.types import TypeRepository
 from dioptra.restapi.db.repository.users import UserRepository
+
+
+@dataclass
+class _TransactionScope:
+    depth: int = 0
+    commit: bool = True
+    rollback_only: bool = False
 
 
 class UnitOfWork(contextlib.AbstractContextManager):
@@ -54,7 +63,6 @@ class UnitOfWork(contextlib.AbstractContextManager):
         self.type_repo = TypeRepository(self.session)
         self.job_repo = JobRepository(self.session)
         self.artifact_repo = ArtifactRepository(self.session)
-        self._do_commit = True
 
     def commit(self) -> None:
         self.session.commit()
@@ -62,9 +70,31 @@ class UnitOfWork(contextlib.AbstractContextManager):
     def rollback(self) -> None:
         self.session.rollback()
 
-    def __call__(self, commit: bool = True):
-        self._do_commit = commit
+    @contextlib.contextmanager
+    def __call__(self, commit: bool = True) -> Iterator["UnitOfWork"]:
+        """Join the session's active scope; only the outermost scope completes it.
+
+        An outermost commit=False scope leaves completion to its caller. Nested
+        scopes always follow their owner, regardless of their commit argument.
+        """
+        self._enter_scope(commit)
+        try:
+            yield self
+        except BaseException as error:
+            self.__exit__(type(error), error, error.__traceback__)
+            raise
+        else:
+            self.__exit__(None, None, None)
+
+    def __enter__(self) -> "UnitOfWork":
+        self._enter_scope(True)
         return self
+
+    def _enter_scope(self, commit: bool) -> None:
+        state = self.session.info.setdefault(
+            "dioptra_uow_scope", _TransactionScope(commit=commit)
+        )
+        state.depth += 1
 
     def __exit__(
         self,
@@ -72,16 +102,25 @@ class UnitOfWork(contextlib.AbstractContextManager):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        if not self._do_commit:
-            self._do_commit = True
+        state = self.session.info["dioptra_uow_scope"]
+        state.rollback_only |= exc_type is not None
+        state.depth -= 1
+        if state.depth:
             return
-
-        # Rollback if exiting due to a thrown exception
-        if exc_type:
-            self.rollback()
-
-        self.commit()
-
-        self._do_commit = True
-
-        return None
+        try:
+            if not state.commit:
+                return
+            if state.rollback_only:
+                self.rollback()
+                if exc_type is None:
+                    raise RuntimeError(
+                        "Transaction rolled back after a nested scope failed."
+                    )
+            else:
+                try:
+                    self.commit()
+                except BaseException:
+                    self.rollback()
+                    raise
+        finally:
+            del self.session.info["dioptra_uow_scope"]

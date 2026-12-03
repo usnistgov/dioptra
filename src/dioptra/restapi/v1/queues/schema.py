@@ -30,6 +30,7 @@ from dioptra.restapi.v1.schemas import (
     generate_base_resource_ref_schema,
     generate_base_resource_schema,
 )
+from dioptra.restapi.v1.shared.drafts.schema import generate_draft_response_schemas
 
 QueueRefBaseSchema = generate_base_resource_ref_schema("Queue")
 QueueSnapshotRefBaseSchema = generate_base_resource_ref_schema(
@@ -72,6 +73,11 @@ QueueBaseSchema = generate_base_resource_schema("Queue", snapshot=True)
 
 class QueueSchema(QueueMutableFieldsSchema, QueueBaseSchema):  # type: ignore
     """The schema for the data stored in a Queue resource."""
+
+
+QueueDraftResponseSchema, QueueDraftPageSchema = generate_draft_response_schemas(
+    QueueSchema, payload_fields=("name", "description", "group")
+)
 
 
 class QueuePageSchema(BasePageSchema):

@@ -17,7 +17,6 @@
 """The module defining the endpoints for Queue resources."""
 
 import uuid
-from typing import cast
 from urllib.parse import unquote
 
 import structlog
@@ -28,8 +27,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.queues import QueueRepository
 from dioptra.restapi.routes import V1_QUEUES_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -49,12 +46,22 @@ from dioptra.restapi.v1.shared.tags.controller import (
 )
 
 from .schema import (
+    QueueDraftPageSchema,
+    QueueDraftResponseSchema,
     QueueGetQueryParameters,
     QueueMutableFieldsSchema,
     QueuePageSchema,
     QueueSchema,
 )
-from .service import QueueIdService, QueueService
+from .service import (
+    QueueDraftsIdService,
+    QueueDraftsService,
+    QueueIdDraftService,
+    QueueIdService,
+    QueueService,
+    QueueSnapshotsIdService,
+    QueueSnapshotsService,
+)
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -159,10 +166,7 @@ class QueueIdEndpoint(Resource):
         log = LOGGER.new(
             request_id=str(uuid.uuid4()), resource="Queue", request_type="GET", id=id
         )
-        queue = cast(
-            models.Queue,
-            self._queue_id_service.get(id, error_if_not_found=True, log=log),
-        )
+        queue = self._queue_id_service.get(id, log=log)
         return utils.build_queue(queue)
 
     @login_required
@@ -183,15 +187,11 @@ class QueueIdEndpoint(Resource):
             request_id=str(uuid.uuid4()), resource="Queue", request_type="PUT", id=id
         )
         parsed_obj = request.parsed_obj  # type: ignore
-        queue = cast(
-            models.Queue,
-            self._queue_id_service.modify(
-                id,
-                name=parsed_obj["name"],
-                description=parsed_obj["description"],
-                error_if_not_found=True,
-                log=log,
-            ),
+        queue = self._queue_id_service.modify(
+            id,
+            name=parsed_obj["name"],
+            description=parsed_obj["description"],
+            log=log,
         )
         return utils.build_queue(queue)
 
@@ -201,33 +201,39 @@ QueueDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.QUEUE,
     route_prefix=V1_QUEUES_ROUTE,
     request_schema=QueueSchema,
+    service_type=QueueDraftsService,
+    response_schema=QueueDraftResponseSchema,
+    page_schema=QueueDraftPageSchema,
 )
 QueueDraftIdResource = generate_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.QUEUE,
     request_schema=QueueMutableFieldsSchema,
+    service_type=QueueDraftsIdService,
+    response_schema=QueueDraftResponseSchema,
 )
 QueueIdDraftResource = generate_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.QUEUE,
     request_schema=QueueMutableFieldsSchema,
+    service_type=QueueIdDraftService,
+    response_schema=QueueDraftResponseSchema,
 )
 
 QueueSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Queue,
     resource_type=EntityType.QUEUE,
     route_prefix=V1_QUEUES_ROUTE,
-    searchable_fields=QueueRepository.SEARCHABLE_FIELDS,
     page_schema=QueuePageSchema,
     build_fn=utils.build_queue,
+    service_type=QueueSnapshotsService,
 )
 QueueSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Queue,
     resource_type=EntityType.QUEUE,
     response_schema=QueueSchema,
     build_fn=utils.build_queue,
+    service_type=QueueSnapshotsIdService,
 )
 
 QueueTagsResource = generate_resource_tags_endpoint(

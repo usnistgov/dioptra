@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from itertools import chain
 from typing import Any, Callable, Iterable, Iterator, cast
@@ -32,7 +34,6 @@ from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.models.plugins import PluginTaskOutputParameter
-from dioptra.restapi.db.models.users import User
 from dioptra.restapi.db.repository.utils import (
     assert_resource_exists,
     assert_user_in_group,
@@ -53,6 +54,12 @@ from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.entrypoints.task_engine_yaml import (
     build_task_engine_dict,
     coerce_entrypoint_default_param_types,
+)
+from dioptra.restapi.v1.shared.drafts.service import (
+    DraftServiceBase,
+    DraftsIdService,
+    DraftsService,
+    ResourceDraftService,
 )
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 from dioptra.restapi.v1.shared.views import (
@@ -175,6 +182,193 @@ def _lint_report(
     return {"valid": True, "issues": []}
 
 
+def _entrypoint_response_data(
+    uow: UnitOfWork, entrypoints: Sequence[models.EntryPoint]
+) -> list[utils.EntrypointDict]:
+    """Assemble selected snapshots with current queues and user-specific draft status."""
+    resource_ids = {entrypoint.resource_id for entrypoint in entrypoints}
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        resource_ids, current_user
+    )
+    # Queues are resource-level relationships: load once per distinct resource,
+    # not once per historical snapshot. Use IDs to avoid cached child collections.
+    queues_by_resource = {
+        resource_id: list(
+            uow.entrypoint_repo.get_queues(resource_id, DeletionPolicy.NOT_DELETED)
+        )
+        for resource_id in resource_ids
+    }
+    return [
+        utils.EntrypointDict(
+            entry_point=entrypoint,
+            queues=queues_by_resource[entrypoint.resource_id],
+            has_draft=entrypoint.resource_id in resource_ids_with_drafts,
+        )
+        for entrypoint in entrypoints
+    ]
+
+
+class EntrypointDraftServiceBase(DraftServiceBase):
+    """Form-ready entrypoint content and relationship selections for drafts."""
+
+    resource_type = EntityType.ENTRY_POINT
+
+    def build_payload(self, draft: models.DraftResource) -> dict[str, Any]:
+        data = draft.payload["resource_data"]
+        base = None
+        if draft.payload["resource_id"] is not None and (
+            "plugin_ids" not in data or "artifact_plugin_ids" not in data
+        ):
+            # Plugin selections excluded from a modification request come from its
+            # saved base snapshot, not the resource's potentially newer version.
+            base = self._uow.entrypoint_repo.get_one_snapshot(
+                draft.payload["resource_id"],
+                draft.payload["resource_snapshot_id"],
+                DeletionPolicy.ANY,
+            )
+
+        selected_plugin_ids = set(data.get("plugin_ids", [])) | set(
+            data.get("artifact_plugin_ids", [])
+        )
+        plugins = {
+            plugin.resource_id: plugin
+            for plugin in self._uow.plugin_repo.get(
+                selected_plugin_ids, DeletionPolicy.ANY
+            )
+        }
+
+        def plugin_references(
+            key: str, base_plugins: Sequence[models.Plugin]
+        ) -> list[dict[str, Any]]:
+            if key not in data:
+                return [
+                    _build_draft_plugin_reference(plugin) for plugin in base_plugins
+                ]
+            return [
+                _build_draft_plugin_reference(plugins[plugin_id])
+                if plugin_id in plugins
+                else {
+                    "id": plugin_id,
+                    "url": utils.build_url(f"{utils.PLUGINS}/{plugin_id}"),
+                }
+                for plugin_id in data[key]
+            ]
+
+        queue_ids = data.get("queue_ids", [])
+        queues = {
+            queue.resource_id: utils.build_queue_ref(queue)
+            for queue in self._uow.queue_repo.get(set(queue_ids), DeletionPolicy.ANY)
+        }
+        artifact_parameters = deepcopy(data.get("artifact_parameters", []))
+        output_parameters = [
+            parameter
+            for artifact in artifact_parameters
+            for parameter in artifact.setdefault("output_params", [])
+        ]
+        type_ids = {parameter["parameter_type_id"] for parameter in output_parameters}
+        parameter_types = {
+            parameter_type.resource_id: utils.build_plugin_parameter_type_ref(
+                parameter_type
+            )
+            for parameter_type in self._uow.type_repo.get(type_ids, DeletionPolicy.ANY)
+        }
+        for parameter in output_parameters:
+            type_id = parameter["parameter_type_id"]
+            parameter["parameter_type"] = parameter_types.get(
+                type_id,
+                {
+                    "id": type_id,
+                    "url": utils.build_url(f"{utils.PLUGIN_PARAMETER_TYPES}/{type_id}"),
+                },
+            )
+        return {
+            "name": data["name"],
+            "description": data.get("description"),
+            "group": utils.build_group_ref(draft.target_owner),
+            "task_graph": data["task_graph"],
+            "artifact_graph": data.get("artifact_graph", ""),
+            "parameters": deepcopy(data.get("parameters", [])),
+            "artifact_parameters": artifact_parameters,
+            "queues": [
+                queues.get(
+                    queue_id,
+                    {
+                        "id": queue_id,
+                        "url": utils.build_url(f"{utils.QUEUES}/{queue_id}"),
+                    },
+                )
+                for queue_id in queue_ids
+            ],
+            "plugins": plugin_references(
+                "plugin_ids",
+                [link.plugin for link in base.entry_point_plugins] if base else [],
+            ),
+            "artifact_plugins": plugin_references(
+                "artifact_plugin_ids",
+                [link.plugin for link in base.entry_point_artifact_plugins]
+                if base
+                else [],
+            ),
+        }
+
+
+def _build_draft_plugin_reference(plugin: models.Plugin) -> dict[str, Any]:
+    return utils.build_entrypoint_plugin(
+        utils.PluginWithFilesDict(
+            plugin=plugin, plugin_files=list(plugin.plugin_files), has_draft=False
+        )
+    )
+
+
+class EntrypointDraftsService(EntrypointDraftServiceBase, DraftsService):
+    """List and create entrypoint drafts."""
+
+
+class EntrypointDraftsIdService(EntrypointDraftServiceBase, DraftsIdService):
+    """Read, update, and delete entrypoint drafts by draft ID."""
+
+
+class EntrypointIdDraftService(EntrypointDraftServiceBase, ResourceDraftService):
+    """Manage the current user's modification draft for an entrypoint."""
+
+
+class EntrypointSnapshotsService(ServiceContextService):
+    """Read entrypoint history using the current resource response shape."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.EntrypointDict], int]:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get entrypoint snapshots", resource_id=resource_id)
+        entrypoints, count = self._uow.entrypoint_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        return _entrypoint_response_data(self._uow, entrypoints), count
+
+
+class EntrypointSnapshotsIdService(ServiceContextService):
+    """Read a specific entrypoint snapshot, including deleted resources."""
+
+    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> utils.EntrypointDict:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get entrypoint snapshot", resource_id=resource_id, snapshot_id=snapshot_id
+        )
+        entrypoint = self._uow.entrypoint_repo.get_one_snapshot(
+            resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        return _entrypoint_response_data(self._uow, [entrypoint])[0]
+
+
 class EntrypointService(object):
     """The service methods for creating and managing entrypoints."""
 
@@ -288,9 +482,7 @@ class EntrypointService(object):
 
         with self._uow(commit):
             self._uow.entrypoint_repo.create(new_entrypoint)
-            queues = self._uow.entrypoint_repo.create_queues(
-                new_entrypoint, queues=queue_ids
-            )
+            self._uow.entrypoint_repo.create_queues(new_entrypoint, queues=queue_ids)
             plugins = self._uow.entrypoint_repo.create_entrypoint_plugins(
                 new_entrypoint, plugins=list(set(plugin_ids))
             )
@@ -312,6 +504,8 @@ class EntrypointService(object):
                 on_save=on_save,
                 log=log,
             )
+            # Draft/import workflows defer committing, but response assembly needs IDs.
+            self._uow.session.flush()
 
         log.debug(
             "Entrypoint registration successful",
@@ -319,9 +513,7 @@ class EntrypointService(object):
             name=new_entrypoint.name,
         )
 
-        return utils.EntrypointDict(
-            entry_point=new_entrypoint, queues=list(queues), has_draft=False
-        )
+        return _entrypoint_response_data(self._uow, [new_entrypoint])[0]
 
     def get(
         self,
@@ -375,32 +567,7 @@ class EntrypointService(object):
             )
         )
 
-        # TODO: do we want to issue a query for every entrypoint to get child snapshots?
-        #       this is how it was done in experiments
-        # James: get_many_queues that takes list of entrypoints and returns list of lists
-        #        then use zip iterator to build entrypoint_dicts
-        #        do this for experiments as well.
-        entrypoint_dicts = {
-            entrypoint.resource_id: utils.EntrypointDict(
-                entry_point=entrypoint,
-                queues=list(
-                    self._uow.entrypoint_repo.get_queues(
-                        entrypoint.resource_id, DeletionPolicy.NOT_DELETED
-                    )
-                ),
-                has_draft=False,
-            )
-            for entrypoint in entrypoints
-        }
-
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            entrypoints,
-            cast(User, current_user),
-        )
-        for resource_id in resource_ids_with_drafts:
-            entrypoint_dicts[resource_id]["has_draft"] = True
-
-        return list(entrypoint_dicts.values()), total_num_entrypoints
+        return _entrypoint_response_data(self._uow, entrypoints), total_num_entrypoints
 
 
 class EntrypointIdService(ServiceContextService):
@@ -474,18 +641,7 @@ class EntrypointIdService(ServiceContextService):
                 entrypoint_id, entrypoint_snapshot_id, DeletionPolicy.ANY
             )
 
-        queues = self._uow.entrypoint_repo.get_queues(
-            entrypoint, DeletionPolicy.NOT_DELETED
-        )
-
-        has_draft = self._uow.drafts_repo.has_draft_modification(
-            entrypoint,
-            cast(User, current_user),
-        )
-
-        return utils.EntrypointDict(
-            entry_point=entrypoint, queues=list(queues), has_draft=has_draft
-        )
+        return _entrypoint_response_data(self._uow, [entrypoint])[0]
 
     def modify(
         self,
@@ -616,7 +772,7 @@ class EntrypointIdService(ServiceContextService):
             ]
 
         with self._uow(commit):
-            queues = self._uow.entrypoint_repo.set_queues(new_entrypoint, queue_ids)
+            self._uow.entrypoint_repo.set_queues(new_entrypoint, queue_ids)
             self._uow.entrypoint_repo.create_snapshot(new_entrypoint)
 
             if replacing_bindings:
@@ -678,6 +834,7 @@ class EntrypointIdService(ServiceContextService):
                 on_save=on_save,
                 log=log,
             )
+            self._uow.session.flush()
         log.debug(
             "Entrypoint modification successful",
             entrypoint_id=entrypoint_id,
@@ -685,9 +842,7 @@ class EntrypointIdService(ServiceContextService):
             description=description,
         )
 
-        return utils.EntrypointDict(
-            entry_point=new_entrypoint, queues=list(queues), has_draft=False
-        )
+        return _entrypoint_response_data(self._uow, [new_entrypoint])[0]
 
     def _select_plugin_snapshots(
         self,

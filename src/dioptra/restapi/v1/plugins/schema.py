@@ -39,6 +39,7 @@ from dioptra.restapi.v1.schemas import (
     generate_base_resource_ref_schema,
     generate_base_resource_schema,
 )
+from dioptra.restapi.v1.shared.drafts.schema import generate_draft_response_schemas
 
 ALLOWED_PLUGIN_FILENAME_REGEX = re.compile(r"^(?!.*/_)(?!_/)([a-zA-Z][a-zA-Z0-9_]*/)*[a-zA-Z_][a-zA-Z0-9_]*\.py$")  # fmt: skip
 ALLOWED_PLUGIN_TASK_REGEX = re.compile(r"^([A-Z]|[A-Z_][A-Z0-9_]+)$", flags=re.IGNORECASE)  # fmt: skip
@@ -280,6 +281,11 @@ class PluginSchema(PluginMutableFieldsSchema, PluginBaseSchema):  # type: ignore
     )
 
 
+PluginDraftResponseSchema, PluginDraftPageSchema = generate_draft_response_schemas(
+    PluginSchema, payload_fields=("name", "description", "group")
+)
+
+
 class PluginPageSchema(BasePageSchema):
     """The paged schema for the data stored in a Plugin resource."""
 
@@ -347,6 +353,21 @@ class PluginFileSchema(PluginFileMutableFieldsSchema, PluginFileBaseSchema):  # 
         metadata={"description": "The Plugin resource this file belongs to."},
         dump_only=True,
     )
+
+
+PluginFileDraftResponseSchema, PluginFileDraftPageSchema = (
+    generate_draft_response_schemas(
+        PluginFileSchema,
+        payload_fields=(
+            "filename",
+            "contents",
+            "description",
+            "tasks",
+            "plugin",
+            "group",
+        ),
+    )
+)
 
 
 class PluginFilePageSchema(BasePageSchema):

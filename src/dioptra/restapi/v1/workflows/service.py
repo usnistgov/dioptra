@@ -17,6 +17,7 @@
 """The server-side functions that perform workflows endpoint operations."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
@@ -34,7 +35,7 @@ from structlog.stdlib import BoundLogger
 from werkzeug.datastructures import FileStorage
 
 from dioptra.restapi.db import db, models
-from dioptra.restapi.db.unit_of_work import UnitOfWork
+from dioptra.restapi.db.repository.utils import DeletionPolicy
 from dioptra.restapi.errors import (
     DioptraError,
     DioptraServerError,
@@ -44,6 +45,7 @@ from dioptra.restapi.errors import (
     ImportFailedError,
     UnexpectedImportError,
 )
+from dioptra.restapi.service_context import ServiceContext, ServiceContextService
 from dioptra.restapi.utils import read_json_file, validate_resource_name
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.entrypoints.service import (
@@ -53,9 +55,8 @@ from dioptra.restapi.v1.entrypoints.service import (
 )
 from dioptra.restapi.v1.plugin_parameter_types.service import (
     BuiltinPluginParameterTypeService,
-    PluginParameterTypeIdService,
-    PluginParameterTypeNameService,
-    PluginParameterTypeService,
+    PluginParameterTypeDraftCommitService,
+    PluginParameterTypeImportService,
 )
 from dioptra.restapi.v1.plugins.schema import ALLOWED_PLUGIN_FILENAME_REGEX
 from dioptra.restapi.v1.plugins.service import (
@@ -65,7 +66,6 @@ from dioptra.restapi.v1.plugins.service import (
     PluginNameService,
     PluginService,
 )
-from dioptra.restapi.v1.shared import views
 from dioptra.restapi.v1.shared.io_file_service import (
     CHUNK_SIZE,
     MAX_ARCHIVE_BYTES,
@@ -78,7 +78,7 @@ from dioptra.restapi.v1.shared.resource_service import (
     ResourceService,
 )
 from dioptra.restapi.v1.shared.signature_analysis import get_plugin_signatures
-from dioptra.restapi.v1.utils import PluginParameterTypeDict, PluginWithFilesDict
+from dioptra.restapi.v1.utils import PluginWithFilesDict
 
 from .lib.download_repository_archive import download_repository_archive
 from .schema import (
@@ -150,20 +150,19 @@ def _create_endpoint_analysis_dict(
     }
 
 
-class ResourceImportService(object):
+class ResourceImportService(ServiceContextService):
     """Import resource definitions from a safely populated temporary directory."""
 
     @inject
     def __init__(
         self,
+        context: ServiceContext,
         plugin_service: PluginService,
         plugin_id_service: PluginIdService,
         plugin_name_service: PluginNameService,
         plugin_id_file_id_service: PluginIdFileIdService,
         plugin_id_file_service: PluginIdFileService,
-        plugin_parameter_type_service: PluginParameterTypeService,
-        plugin_parameter_type_id_service: PluginParameterTypeIdService,
-        plugin_parameter_type_name_service: PluginParameterTypeNameService,
+        plugin_parameter_type_import_service: PluginParameterTypeImportService,
         builtin_plugin_parameter_type_service: BuiltinPluginParameterTypeService,
         entrypoint_service: EntrypointService,
         entrypoint_id_service: EntrypointIdService,
@@ -175,14 +174,13 @@ class ResourceImportService(object):
         All arguments are provided via dependency injection.
 
         Args:
+            context: The shared service context.
             plugin_service: A PluginService object,
             plugin_name_service: A PluginNameService object.
             plugin_id_service: A PluginIdService object.
             plugin_id_file_id_service: PluginIdFileIdService,
             plugin_id_file_service: A PluginIdFileService object.
-            plugin_parameter_type_service: A PluginParameterTypeService object.
-            plugin_parameter_type_id_service: A PluginParameterTypeIdService object.
-            plugin_parameter_type_name_service: A PluginParameterTypeNameService object.
+            plugin_parameter_type_import_service: Parameter type import operations.
             builtin_plugin_parameter_type_service: A BuiltinPluginParameterTypeService
                 object.
             entrypoint_service: An EntrypointService object.
@@ -190,14 +188,15 @@ class ResourceImportService(object):
             entrypoint_name_service: An EntrypointNameService object.
             io_file_service: An IOFileService object.
         """
+        super().__init__(context)
         self._plugin_service = plugin_service
         self._plugin_id_service = plugin_id_service
         self._plugin_name_service = plugin_name_service
         self._plugin_id_file_id_service = plugin_id_file_id_service
         self._plugin_id_file_service = plugin_id_file_service
-        self._plugin_parameter_type_service = plugin_parameter_type_service
-        self._plugin_parameter_type_id_service = plugin_parameter_type_id_service
-        self._plugin_parameter_type_name_service = plugin_parameter_type_name_service
+        self._plugin_parameter_type_import_service = (
+            plugin_parameter_type_import_service
+        )
         self._builtin_plugin_parameter_type_service = (
             builtin_plugin_parameter_type_service
         )
@@ -247,10 +246,9 @@ class ResourceImportService(object):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug("Import resources", group_id=group_id)
 
-        # The import owns the transaction: nested services must defer all commits,
-        # including overwrite deletes, so a later failure restores the whole batch.
+        # Nested service scopes join the import's transaction, including deletes.
         try:
-            with TemporaryDirectory() as tmp_dir:
+            with self._uow(), TemporaryDirectory() as tmp_dir:
                 working_dir = Path(tmp_dir)
 
                 if source_type == ResourceImportSourceTypes.UPLOAD_ARCHIVE:
@@ -290,31 +288,25 @@ class ResourceImportService(object):
                     config_dir=config_file.parent,
                 )
 
-            result = {
-                "message": "successfully imported",
-                "hash": hash,
-                "resources": {
-                    "plugins": {
-                        plugin.name: plugin.resource_id for plugin in plugins.values()
+                result = {
+                    "message": "successfully imported",
+                    "hash": hash,
+                    "resources": {
+                        "plugins": {
+                            plugin.name: plugin.resource_id
+                            for plugin in plugins.values()
+                        },
+                        "plugin_param_types": {
+                            param_type.name: param_type.resource_id
+                            for param_type in param_types.values()
+                        },
+                        "entrypoints": {
+                            entrypoint.name: entrypoint.resource_id
+                            for entrypoint in entrypoints.values()
+                        },
                     },
-                    "plugin_param_types": {
-                        param_type.name: param_type.resource_id
-                        for param_type in param_types.values()
-                    },
-                    "entrypoints": {
-                        entrypoint.name: entrypoint.resource_id
-                        for entrypoint in entrypoints.values()
-                    },
-                },
-            }
-            db.session.commit()
+                }
         except Exception as error:
-            try:
-                db.session.rollback()
-            except Exception as rollback_error:
-                log.exception("Resource import rollback failed")
-                raise UnexpectedImportError() from rollback_error
-
             if isinstance(error, DioptraError):
                 raise
 
@@ -494,66 +486,11 @@ class ResourceImportService(object):
             validate_resource_name(
                 param_type["name"], EntityType.PLUGIN_TASK_PARAMETER_TYPE
             )
-            if conflict_strat == ResourceImportResolveNameConflictsStrategy.FAIL:
-                param_type_dict = self._plugin_parameter_type_service.create(
-                    name=param_type["name"],
-                    description=param_type.get("description", None),
-                    structure=param_type.get("structure", None),
-                    group_id=group_id,
-                    commit=False,
-                    log=log,
+            param_types[param_type["name"]] = (
+                self._plugin_parameter_type_import_service.import_resource(
+                    param_type, group_id, conflict_strat, log=log
                 )
-            elif conflict_strat == ResourceImportResolveNameConflictsStrategy.UPDATE:
-                existing = self._plugin_parameter_type_name_service.get(
-                    param_type["name"], group_id=group_id, log=log
-                )
-                if existing:
-                    param_type_dict = cast(
-                        PluginParameterTypeDict,
-                        self._plugin_parameter_type_id_service.modify(
-                            plugin_parameter_type_id=existing.resource_id,
-                            name=param_type["name"],
-                            description=param_type.get("description", None),
-                            structure=param_type.get("structure", None),
-                            group_id=group_id,
-                            error_if_not_found=True,
-                            commit=False,
-                            log=log,
-                        ),
-                    )
-                else:
-                    param_type_dict = self._plugin_parameter_type_service.create(
-                        name=param_type["name"],
-                        description=param_type.get("description", None),
-                        structure=param_type.get("structure", None),
-                        group_id=group_id,
-                        commit=False,
-                        log=log,
-                    )
-            elif conflict_strat == ResourceImportResolveNameConflictsStrategy.OVERWRITE:
-                existing = self._plugin_parameter_type_name_service.get(
-                    param_type["name"], group_id=group_id, log=log
-                )
-                if existing:
-                    self._plugin_parameter_type_id_service.delete(
-                        plugin_parameter_type_id=existing.resource_id,
-                        commit=False,
-                        log=log,
-                    )
-                    # Make the name available without committing the deletion.
-                    db.session.flush()
-                param_type_dict = self._plugin_parameter_type_service.create(
-                    name=param_type["name"],
-                    description=param_type.get("description", None),
-                    structure=param_type.get("structure", None),
-                    group_id=group_id,
-                    commit=False,
-                    log=log,
-                )
-
-            param_types[param_type["name"]] = param_type_dict[
-                "plugin_task_parameter_type"
-            ]
+            )
 
         db.session.flush()
 
@@ -612,7 +549,6 @@ class ResourceImportService(object):
                     name=Path(plugin["path"]).stem,
                     description=plugin.get("description", None),
                     group_id=group_id,
-                    commit=False,
                     log=log,
                 )
             if conflict_strat == ResourceImportResolveNameConflictsStrategy.UPDATE:
@@ -627,7 +563,6 @@ class ResourceImportService(object):
                             name=Path(plugin["path"]).stem,
                             description=plugin.get("description", None),
                             group_id=group_id,
-                            commit=False,
                             log=log,
                         ),
                     )
@@ -676,7 +611,6 @@ class ResourceImportService(object):
                         name=Path(plugin["path"]).stem,
                         description=plugin.get("description", None),
                         group_id=group_id,
-                        commit=False,
                         log=log,
                     )
             elif conflict_strat == ResourceImportResolveNameConflictsStrategy.OVERWRITE:
@@ -686,7 +620,6 @@ class ResourceImportService(object):
                 if existing:
                     self._plugin_id_service.delete(
                         plugin_id=existing.resource_id,
-                        commit=False,
                         log=log,
                     )
                     db.session.flush()
@@ -694,7 +627,6 @@ class ResourceImportService(object):
                     name=Path(plugin["path"]).stem,
                     description=plugin.get("description", None),
                     group_id=group_id,
-                    commit=False,
                     log=log,
                 )
 
@@ -788,7 +720,6 @@ class ResourceImportService(object):
                 description=None,
                 function_tasks=function_tasks,
                 artifact_tasks=artifact_tasks,
-                commit=False,
                 log=log,
             )
         elif conflict_strat == ResourceImportResolveNameConflictsStrategy.UPDATE:
@@ -802,7 +733,6 @@ class ResourceImportService(object):
                     description=existing.description,
                     function_tasks=function_tasks,
                     artifact_tasks=artifact_tasks,
-                    commit=False,
                     log=log,
                 )
             else:
@@ -813,7 +743,6 @@ class ResourceImportService(object):
                     description=None,
                     function_tasks=function_tasks,
                     artifact_tasks=artifact_tasks,
-                    commit=False,
                     log=log,
                 )
 
@@ -935,7 +864,6 @@ class ResourceImportService(object):
                     artifact_plugin_ids=artifact_plugin_ids,
                     queue_ids=[],
                     group_id=group_id,
-                    commit=False,
                     on_save=True,
                     log=log,
                 )
@@ -946,7 +874,6 @@ class ResourceImportService(object):
                 if existing:
                     self._entrypoint_id_service.delete(
                         entrypoint_id=existing.resource_id,
-                        commit=False,
                         log=log,
                     )
                     db.session.flush()
@@ -961,7 +888,6 @@ class ResourceImportService(object):
                     artifact_plugin_ids=artifact_plugin_ids,
                     queue_ids=[],
                     group_id=group_id,
-                    commit=False,
                     on_save=True,
                     log=log,
                 )
@@ -987,7 +913,6 @@ class ResourceImportService(object):
                         artifact_plugin_ids=artifact_plugin_ids,
                         queue_ids=queue_ids,
                         group_id=group_id,
-                        commit=False,
                         on_save=True,
                         log=log,
                     )
@@ -1003,7 +928,6 @@ class ResourceImportService(object):
                         artifact_plugin_ids=artifact_plugin_ids,
                         queue_ids=[],
                         group_id=group_id,
-                        commit=False,
                         on_save=True,
                         log=log,
                     )
@@ -1194,127 +1118,167 @@ class ResourceImportService(object):
             )
 
 
-class DraftCommitService(object):
-    """The service methods for commiting a Draft as a new ResourceSnapshot."""
+class DraftCommitService(ServiceContextService):
+    """Publish a user's draft and delete it in one workflow-owned transaction."""
+
+    _SUPPORTED_RESOURCE_TYPES: Final = frozenset(
+        {
+            "queue",
+            "plugin_task_parameter_type",
+            "plugin",
+            "plugin_file",
+            "entry_point",
+            "experiment",
+        }
+    )
 
     @inject
     def __init__(
         self,
+        context: ServiceContext,
         resource_service: ResourceService,
         resource_id_service: ResourceIdService,
-        uow: UnitOfWork,
+        plugin_parameter_type_draft_commit_service: PluginParameterTypeDraftCommitService,
     ) -> None:
         """Initialize the draft commit service.
 
         All arguments are provided via dependency injection.
 
         Args:
+            context: The shared service context and UnitOfWork.
             resource_service: A ResourceService object.
             resource_id_service: A ResourceIdService object.
-            uow: A UnitOfWork object.
+            plugin_parameter_type_draft_commit_service: Parameter type draft publishing.
         """
+        super().__init__(context)
         self._resource_service = resource_service
         self._resource_id_service = resource_id_service
-        self._uow = uow
+        self._plugin_parameter_type_draft_commit_service = (
+            plugin_parameter_type_draft_commit_service
+        )
 
     def commit_draft(self, draft_id: int, **kwargs) -> dict:
-        """Commit the Draft as a new ResourceSnapshot
+        """Publish a supported draft, rolling back all changes on failure.
 
         Args:
             draft_id: The identifier of the draft.
 
         Returns:
-            The packaged job files returned as a named temporary file.
+            The success status and resource IDs identifying the published resource.
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug("commit draft", draft_id=draft_id)
 
-        try:
-            draft = self._uow.drafts_repo.get_one(
-                draft_id, creator=current_user.user_id
-            )
-        except TypeError as error:
-            log.exception("Draft commit lookup failed", draft_resource_id=draft_id)
-            raise DioptraServerError(
-                "The server could not commit the draft. Contact the administrator."
-            ) from error
+        with self._uow():
+            try:
+                draft = self._uow.drafts_repo.get_one(
+                    draft_id, creator=current_user.user_id
+                )
+            except TypeError as error:
+                log.exception("Draft commit lookup failed", draft_resource_id=draft_id)
+                raise DioptraServerError(
+                    "The server could not commit the draft. Contact the administrator."
+                ) from error
+            if draft.resource_type == EntityType.ML_MODEL.db_table_name:
+                raise DioptraError(
+                    "Draft publishing is no longer supported for models."
+                )
+            if draft.resource_type not in self._SUPPORTED_RESOURCE_TYPES:
+                raise DioptraError(
+                    f"Draft publishing is not supported for {draft.resource_type}."
+                )
 
-        if draft.payload["resource_id"] is None:
-            resource_ids = (
+            parent_ids = (
                 [draft.payload["base_resource_id"]]
                 if draft.payload["base_resource_id"] is not None
                 else []
             )
-
-            resource_dict = self._resource_service.create(
-                *resource_ids,
-                resource_type=draft.resource_type,
-                resource_data=draft.payload["resource_data"],
-                group_id=draft.group_id,
-                commit=False,
-                log=log,
-            )
-        else:  # the draft contains modifications to an existing resource
-            resource = views.get_resource(draft.payload["resource_id"])
-            if resource is None:
-                raise EntityDoesNotExistError(
-                    EntityType.get_from_db_table_name(draft.resource_type),
-                    resource_id=draft.payload["resource_id"],
-                )
-
-            # if the underlying resource was modified since the draft was created,
-            # raise an error with the information necessary to reconcile the draft.
-            if draft.payload["resource_snapshot_id"] != resource.latest_snapshot_id:
-                base_snapshot = views.get_resource_snapshot(
-                    draft.resource_type, draft.payload["resource_snapshot_id"]
-                )
-                if base_snapshot is None:
-                    raise EntityDoesNotExistError(
-                        EntityType.get_from_db_table_name(draft.resource_type),
-                        snapshot_id=draft.payload["resource_snapshot_id"],
+            resource_id = draft.payload["resource_id"]
+            if (
+                draft.resource_type
+                == EntityType.PLUGIN_TASK_PARAMETER_TYPE.db_table_name
+            ):
+                published = (
+                    self._plugin_parameter_type_draft_commit_service.commit_draft(
+                        draft, log=log
                     )
-
-                curr_snapshot = views.get_resource_snapshot(
-                    draft.resource_type, cast(int, resource.latest_snapshot_id)
                 )
-                if curr_snapshot is None:
-                    raise EntityDoesNotExistError(
-                        EntityType.get_from_db_table_name(draft.resource_type),
-                        resource_id=draft.payload["resource_id"],
-                    )
-
-                raise DraftResourceModificationsCommitError(
+                resource_dict = {draft.resource_type: published}
+            elif resource_id is None:
+                resource_dict = self._resource_service.create(
+                    *parent_ids,
                     resource_type=draft.resource_type,
-                    resource_id=draft.payload["resource_id"],
-                    draft=draft,
-                    base_snapshot=base_snapshot,
-                    curr_snapshot=curr_snapshot,
+                    resource_data=draft.payload["resource_data"],
+                    group_id=draft.group_id,
+                    log=log,
+                )
+            else:
+                resource = self._uow.drafts_repo.get_resource(
+                    resource_id, DeletionPolicy.NOT_DELETED
+                )
+                if resource is None or resource.resource_type != draft.resource_type:
+                    raise EntityDoesNotExistError(
+                        EntityType.get_from_db_table_name(draft.resource_type),
+                        resource_id=resource_id,
+                    )
+                base_snapshot = self._get_draft_snapshot(
+                    draft, draft.payload["resource_snapshot_id"]
+                )
+                if base_snapshot.resource_snapshot_id != resource.latest_snapshot_id:
+                    curr_snapshot = self._get_draft_snapshot(
+                        draft, cast(int, resource.latest_snapshot_id)
+                    )
+                    raise DraftResourceModificationsCommitError(
+                        resource_type=draft.resource_type,
+                        resource_id=resource_id,
+                        draft=draft,
+                        base_snapshot=base_snapshot,
+                        curr_snapshot=curr_snapshot,
+                    )
+
+                resource_dict = self._resource_id_service.modify(
+                    *parent_ids,
+                    resource_id,
+                    resource_type=draft.resource_type,
+                    resource_data=draft.payload["resource_data"],
+                    group_id=draft.group_id,
+                    log=log,
                 )
 
-            resource_ids = [draft.payload["resource_id"]]
-            if draft.payload["base_resource_id"] is not None:
-                resource_ids = [draft.payload["base_resource_id"]] + resource_ids
-
-            resource_dict = self._resource_id_service.modify(
-                *resource_ids,
-                resource_type=draft.resource_type,
-                resource_data=draft.payload["resource_data"],
-                group_id=draft.group_id,
-                commit=False,
-                log=log,
-            )
-
-        try:
-            self._uow.drafts_repo.delete(draft, creator=current_user.user_id)
-        except TypeError as error:
-            self._uow.rollback()
-            log.exception("Draft commit deletion failed", draft_resource_id=draft_id)
-            raise DioptraServerError(
-                "The server could not commit the draft. Contact the administrator."
-            ) from error
-        self._uow.commit()
-
-        resource_ids = [resource_dict[draft.resource_type].resource_id]
-        if draft.payload["base_resource_id"] is not None:
-            resource_ids = [draft.payload["base_resource_id"]] + resource_ids
+            # The delegated writers join this scope; flush IDs before preparing the
+            # response and deleting the draft in this same transaction.
+            self._uow.session.flush()
+            resource_ids = parent_ids + [resource_dict[draft.resource_type].resource_id]
+            try:
+                self._uow.drafts_repo.delete(draft, creator=current_user.user_id)
+            except TypeError as error:
+                log.exception(
+                    "Draft commit deletion failed", draft_resource_id=draft_id
+                )
+                raise DioptraServerError(
+                    "The server could not commit the draft. Contact the administrator."
+                ) from error
         return {"status": "Success", "id": resource_ids}
+
+    def _get_draft_snapshot(
+        self, draft: models.DraftResource, snapshot_id: int
+    ) -> models.ResourceSnapshot:
+        """Resolve a snapshot within its target resource and, for files, its parent."""
+        if draft.resource_type == EntityType.PLUGIN_FILE.db_table_name:
+            return self._uow.plugin_repo.get_one_file_snapshot(
+                draft.payload["base_resource_id"],
+                draft.payload["resource_id"],
+                snapshot_id,
+                DeletionPolicy.NOT_DELETED,
+            )
+        snapshot_getters: dict[
+            str, Callable[[int, int, DeletionPolicy], models.ResourceSnapshot]
+        ] = {
+            "queue": self._uow.queue_repo.get_one_snapshot,
+            "plugin": self._uow.plugin_repo.get_one_snapshot,
+            "entry_point": self._uow.entrypoint_repo.get_one_snapshot,
+            "experiment": self._uow.experiment_repo.get_one_snapshot,
+        }
+        return snapshot_getters[draft.resource_type](
+            draft.payload["resource_id"], snapshot_id, DeletionPolicy.NOT_DELETED
+        )

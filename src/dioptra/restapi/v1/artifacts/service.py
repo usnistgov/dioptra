@@ -16,26 +16,79 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform artifact endpoint operations."""
 
-from typing import Any
+from collections.abc import Sequence
 
 import structlog
 from flask_login import current_user
-from injector import inject
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
     DioptraError,
     JobMlflowRunNotSetError,
 )
-from dioptra.restapi.service_context import ServiceContext, ServiceContextService
+from dioptra.restapi.service_context import ServiceContextService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
+
+
+def _artifact_response_data(
+    uow: UnitOfWork, artifacts: Sequence[models.Artifact]
+) -> list[utils.ArtifactDict]:
+    """Assemble selected artifact snapshots with user-specific draft status."""
+    resource_ids_with_drafts = uow.drafts_repo.has_draft_modifications(
+        {artifact.resource_id for artifact in artifacts}, current_user
+    )
+    return [
+        utils.ArtifactDict(
+            artifact=artifact,
+            has_draft=artifact.resource_id in resource_ids_with_drafts,
+        )
+        for artifact in artifacts
+    ]
+
+
+class ArtifactSnapshotsService(ServiceContextService):
+    """Read artifact history using the current resource response shape."""
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.ArtifactDict], int]:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get artifact snapshots", resource_id=resource_id)
+        artifacts, count = self._uow.artifact_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        return _artifact_response_data(self._uow, artifacts), count
+
+
+class ArtifactSnapshotsIdService(ServiceContextService):
+    """Read a specific artifact snapshot, including deleted resources."""
+
+    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> utils.ArtifactDict:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug(
+            "Get artifact snapshot", resource_id=resource_id, snapshot_id=snapshot_id
+        )
+        artifact = self._uow.artifact_repo.get_one_snapshot(
+            resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        return _artifact_response_data(self._uow, [artifact])[0]
 
 
 def _associate_artifact_task(
@@ -67,20 +120,6 @@ def _associate_artifact_task(
 
 class ArtifactService(ServiceContextService):
     """The service methods for registering and managing artifacts by their unique id."""
-
-    @inject
-    def __init__(
-        self,
-        context: ServiceContext,
-    ) -> None:
-        """Initialize the artifact service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            context: A ServiceContext instance.
-        """
-        super().__init__(context)
 
     def create(
         self,
@@ -161,7 +200,7 @@ class ArtifactService(ServiceContextService):
             "Artifact registration successful", artifact_id=new_artifact.resource_id
         )
 
-        return utils.ArtifactDict(artifact=new_artifact, has_draft=False)
+        return _artifact_response_data(self._uow, [new_artifact])[0]
 
     def get(
         self,
@@ -173,7 +212,7 @@ class ArtifactService(ServiceContextService):
         sort_by_string: str,
         descending: bool,
         **kwargs,
-    ) -> Any:
+    ) -> tuple[list[utils.ArtifactDict], int]:
         """Fetch a list of artifacts, optionally filtering by search string and paging
         parameters.
 
@@ -213,36 +252,11 @@ class ArtifactService(ServiceContextService):
             DeletionPolicy.NOT_DELETED,
         )
 
-        artifacts_dict: dict[int, utils.ArtifactDict] = {
-            artifact.resource_id: utils.ArtifactDict(artifact=artifact, has_draft=False)
-            for artifact in artifacts
-        }
-        resource_ids_with_drafts = self._uow.drafts_repo.has_draft_modifications(
-            artifacts,
-            current_user,
-        )
-        for resource_id in resource_ids_with_drafts:
-            artifacts_dict[resource_id]["has_draft"] = True
-
-        return list(artifacts_dict.values()), total_num_artifacts
+        return _artifact_response_data(self._uow, artifacts), total_num_artifacts
 
 
 class ArtifactIdService(ServiceContextService):
     """The service methods for retrieving artifacts by their unique id."""
-
-    @inject
-    def __init__(
-        self,
-        context: ServiceContext,
-    ) -> None:
-        """Initialize the artifact service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            context: A ServiceContext instance.
-        """
-        super().__init__(context)
 
     def get(
         self,
@@ -265,12 +279,7 @@ class ArtifactIdService(ServiceContextService):
 
         artifact = self._uow.artifact_repo.get_one(artifact_id, DeletionPolicy.ANY)
 
-        has_draft = self._uow.drafts_repo.has_draft_modification(
-            artifact,
-            current_user,
-        )
-
-        return utils.ArtifactDict(artifact=artifact, has_draft=has_draft)
+        return _artifact_response_data(self._uow, [artifact])[0]
 
     def modify(
         self,
@@ -291,11 +300,14 @@ class ArtifactIdService(ServiceContextService):
 
         Raises:
             EntityDoesNotExistError: If the artifact is not found.
+            EntityDeletedError: If the artifact is deleted.
             EntityExistsError: If the artifact name already exists.
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        artifact = self._uow.artifact_repo.get_one(artifact_id, DeletionPolicy.ANY)
+        artifact = self._uow.artifact_repo.get_one(
+            artifact_id, DeletionPolicy.NOT_DELETED
+        )
 
         new_artifact = models.Artifact(
             location=artifact.location,
@@ -321,7 +333,7 @@ class ArtifactIdService(ServiceContextService):
             description=description,
         )
 
-        return utils.ArtifactDict(artifact=new_artifact, has_draft=False)
+        return _artifact_response_data(self._uow, [new_artifact])[0]
 
     def get_listing(
         self,

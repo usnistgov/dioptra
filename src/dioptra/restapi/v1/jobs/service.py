@@ -18,7 +18,7 @@
 
 import datetime
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any, Protocol
 from uuid import UUID
@@ -32,6 +32,7 @@ from structlog.stdlib import BoundLogger
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils.checks import assert_resource_registered
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
     DioptraError,
     DioptraServerError,
@@ -199,6 +200,100 @@ def _enqueue_committed_job(
         ) from error
 
 
+def _job_response_data(
+    uow: UnitOfWork,
+    jobs: Sequence[models.Job],
+    swaps_retrieval_service: SwapsRetrievalService,
+    log: BoundLogger,
+    deletion_policy: DeletionPolicy = DeletionPolicy.ANY,
+) -> list[utils.JobDict]:
+    """Assemble selected job snapshots with their current resource-level artifacts.
+
+    The deletion policy applies to artifacts. Jobs do not support drafts, so
+    has_draft retains the normal resource response's False value.
+    """
+    if not jobs:
+        return []
+    resource_ids = {job.resource_id for job in jobs}
+    artifacts_by_job: dict[int, list[models.Artifact]] = {
+        resource_id: [] for resource_id in resource_ids
+    }
+    artifacts = uow.artifact_repo.get_by_job(
+        *resource_ids, deletion_policy=deletion_policy
+    )
+    for artifact in artifacts:
+        artifacts_by_job[artifact.job_id].append(artifact)
+    # Preserve every snapshot; key only the shared artifact context by resource ID.
+    return [
+        utils.JobDict(
+            job=job,
+            artifacts=artifacts_by_job[job.resource_id],
+            has_draft=False,
+            swap_task_names=_build_swap_task_name_lookup(
+                job, swaps_retrieval_service, log
+            ),
+        )
+        for job in jobs
+    ]
+
+
+class JobSnapshotsService(ServiceContextService):
+    """Read job history using the current resource response shape."""
+
+    @inject
+    def __init__(
+        self,
+        context: ServiceContext,
+        swaps_retrieval_service: SwapsRetrievalService,
+    ) -> None:
+        super().__init__(context)
+        self._swaps_retrieval_service = swaps_retrieval_service
+
+    def get(
+        self,
+        resource_id: int,
+        search_string: str,
+        page_index: int,
+        page_length: int,
+        **kwargs,
+    ) -> tuple[list[utils.JobDict], int]:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get job snapshots", resource_id=resource_id)
+        jobs, count = self._uow.job_repo.get_snapshots_paged(
+            resource_id,
+            parse_search_text(search_string),
+            page_index,
+            page_length,
+            DeletionPolicy.ANY,
+        )
+        return _job_response_data(
+            self._uow, jobs, self._swaps_retrieval_service, log
+        ), count
+
+
+class JobSnapshotsIdService(ServiceContextService):
+    """Read a specific job snapshot, including deleted resources."""
+
+    @inject
+    def __init__(
+        self,
+        context: ServiceContext,
+        swaps_retrieval_service: SwapsRetrievalService,
+    ) -> None:
+        super().__init__(context)
+        self._swaps_retrieval_service = swaps_retrieval_service
+
+    def get(self, resource_id: int, snapshot_id: int, **kwargs) -> utils.JobDict:
+        log: BoundLogger = kwargs.get("log", LOGGER.new())
+        log.debug("Get job snapshot", resource_id=resource_id, snapshot_id=snapshot_id)
+        job = self._uow.job_repo.get_one_snapshot(
+            resource_id, snapshot_id, DeletionPolicy.ANY
+        )
+        return _job_response_data(self._uow, [job], self._swaps_retrieval_service, log)[
+            0
+        ]
+
+
 def _create_job(
     context: ServiceContext,
     swaps_retrieval_service: SwapsRetrievalService,
@@ -348,14 +443,7 @@ def _create_job(
         job_id=new_job.resource_id,
     )
 
-    return utils.JobDict(
-        job=new_job,
-        artifacts=[],
-        has_draft=False,
-        swap_task_names=_build_swap_task_name_lookup(
-            new_job, swaps_retrieval_service, log
-        ),
-    )
+    return _job_response_data(uow, [new_job], swaps_retrieval_service, log)[0]
 
 
 def _create_entrypoint_artifact_values(
@@ -585,17 +673,9 @@ class JobService(ServiceContextService):
             deletion_policy,
         )
 
-        artifacts = self._uow.artifact_repo.get_by_job(
-            *[job.resource_id for job in jobs],
-            deletion_policy=deletion_policy,
-        )
-
-        return (
-            _build_job_dicts(
-                list(jobs), list(artifacts), self._swaps_retrieval_service, log
-            ),
-            total_num_jobs,
-        )
+        return _job_response_data(
+            self._uow, jobs, self._swaps_retrieval_service, log, deletion_policy
+        ), total_num_jobs
 
 
 class JobIdService(ServiceContextService):
@@ -627,18 +707,9 @@ class JobIdService(ServiceContextService):
 
         job = self._uow.job_repo.get_one(job_id, DeletionPolicy.ANY)
 
-        artifacts = self._uow.artifact_repo.get_by_job(
-            job_id, deletion_policy=DeletionPolicy.ANY
-        )
-
-        return utils.JobDict(
-            job=job,
-            artifacts=list(artifacts),
-            has_draft=False,
-            swap_task_names=_build_swap_task_name_lookup(
-                job, self._swaps_retrieval_service, log
-            ),
-        )
+        return _job_response_data(self._uow, [job], self._swaps_retrieval_service, log)[
+            0
+        ]
 
     def delete(self, job_id: int, **kwargs) -> dict[str, Any]:
         """Delete a job.
@@ -999,17 +1070,9 @@ class ExperimentJobService(ServiceContextService):
             deletion_policy,
         )
 
-        artifacts = self._uow.artifact_repo.get_by_job(
-            *[job.resource_id for job in jobs],
-            deletion_policy=deletion_policy,
-        )
-
-        return (
-            _build_job_dicts(
-                list(jobs), list(artifacts), self._swaps_retrieval_service, log
-            ),
-            total_num_jobs,
-        )
+        return _job_response_data(
+            self._uow, jobs, self._swaps_retrieval_service, log, deletion_policy
+        ), total_num_jobs
 
 
 class ExperimentJobIdService(ServiceContextService):
@@ -1043,18 +1106,13 @@ class ExperimentJobIdService(ServiceContextService):
 
         job = self._uow.job_repo.get_one(job_id, DeletionPolicy.ANY, experiment_id)
 
-        artifacts = self._uow.artifact_repo.get_by_job(
-            job_id, deletion_policy=DeletionPolicy.ANY
-        )
-
-        return utils.JobDict(
-            job=job,
-            artifacts=list(artifacts),
-            has_draft=False,
-            swap_task_names=_build_swap_task_name_lookup(
-                job, self._swaps_retrieval_service, log
-            ),
-        )
+        return _job_response_data(
+            self._uow,
+            [job],
+            self._swaps_retrieval_service,
+            log,
+            DeletionPolicy.ANY,
+        )[0]
 
     def delete(self, experiment_id: int, job_id: int, **kwargs) -> dict[str, Any]:
         """Delete a job.
@@ -1351,30 +1409,6 @@ def _build_swap_task_name_lookup(
         ): swap["task_name"]
         for swap in available_swaps
     }
-
-
-def _build_job_dicts(
-    jobs: list[models.Job],
-    artifacts: list[models.Artifact],
-    swaps_retrieval_service: SwapsRetrievalService,
-    logger: BoundLogger,
-) -> list[utils.JobDict]:
-    job_dicts: dict[int, utils.JobDict] = {
-        job.resource_id: utils.JobDict(
-            job=job,
-            artifacts=[],
-            has_draft=False,
-            swap_task_names=_build_swap_task_name_lookup(
-                job, swaps_retrieval_service, logger
-            ),
-        )
-        for job in jobs
-    }
-
-    for artifact in artifacts:
-        job_dicts[artifact.job_id]["artifacts"].append(artifact)
-
-    return list(job_dicts.values())
 
 
 def _prepare_metric_value(metric_value: float) -> tuple[float, str | None]:

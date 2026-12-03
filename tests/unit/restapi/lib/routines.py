@@ -337,19 +337,7 @@ def run_resource_snapshots_tests(
     *resource_ids: str | int,
     resource_to_rename: dict[str, Any],
     modified_resource: dict[str, Any],
-    drop_additional_fields: list[str] | None = None,
 ):
-    # Remove hasDraft field that isn't present on the snapshot responses
-    modified_resource.pop("hasDraft")
-    resource_to_rename.pop("hasDraft")
-
-    # If exclude_additional_fields is provided, remove those fields from the expected
-    # responses
-    if drop_additional_fields:
-        for field in drop_additional_fields:
-            modified_resource.pop(field)
-            resource_to_rename.pop(field)
-
     # Modify the first resource snapshot fields since a second snapshot was created
     resource_to_rename["latestSnapshot"] = False
     resource_to_rename["lastModifiedOn"] = modified_resource["lastModifiedOn"]

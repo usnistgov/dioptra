@@ -236,8 +236,40 @@ class EntrypointRepository:
             EntityDeletedError: if the entrypoint is deleted, but policy was to
                 find a non-deleted entrypoint
         """
+        utils.assert_resource_exists(
+            self.session,
+            resource_id,
+            deletion_policy,
+            resource_type=EntityType.ENTRY_POINT,
+        )
         return utils.get_one_snapshot(
-            self.session, EntryPoint, resource_id, snapshot_id, deletion_policy
+            self.session,
+            EntryPoint,
+            resource_id,
+            snapshot_id,
+            deletion_policy,
+            resource_type=EntityType.ENTRY_POINT,
+        )
+
+    def get_snapshots_paged(
+        self,
+        resource_id: int,
+        filters: list[dict],
+        page_start: int,
+        page_length: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> tuple[Sequence[EntryPoint], int]:
+        """Get entrypoint history and its matching count, oldest snapshots first."""
+        return utils.get_snapshots_paged(
+            self.session,
+            EntryPoint,
+            resource_id,
+            EntityType.ENTRY_POINT,
+            self.SEARCHABLE_FIELDS,
+            filters,
+            page_start,
+            page_length,
+            deletion_policy,
         )
 
     def get_by_name(

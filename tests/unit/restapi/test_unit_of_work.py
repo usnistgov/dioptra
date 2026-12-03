@@ -16,7 +16,12 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 
 
+from unittest.mock import Mock
+
+import pytest
+
 from dioptra.restapi.db.models import Group, User
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 
 
 def test_uow_commit(uow):
@@ -34,37 +39,65 @@ def test_uow_rollback(uow):
     u2 = User("user2", "password2", "user2@example.org")
     g2 = Group("group2", u2)
 
-    uow.group_repo.create(g2)
+    with uow(commit=False):
+        with uow():
+            uow.group_repo.create(g2)
+            uow.session.flush()
     uow.rollback()
 
     uow.commit()  # should do nothing due to previous rollback
     check_user = uow.user_repo.get_by_name("user2")
     assert not check_user
+    assert "dioptra_uow_scope" not in uow.session.info
 
 
-def test_uow_contextmanager_commit(uow):
+def test_uow_contextmanager_commit(uow, monkeypatch):
+    commit = Mock(wraps=uow.commit)
+    monkeypatch.setattr(uow, "commit", commit)
+    nested = UnitOfWork()
+    nested.session = uow.session
     u2 = User("user2", "password2", "user2@example.org")
     g2 = Group("group2", u2)
 
     with uow:
-        uow.group_repo.create(g2)
+        with nested():
+            with uow():
+                uow.group_repo.create(g2)
+                uow.session.flush()
+        commit.assert_not_called()
 
+    commit.assert_called_once_with()
     check_user = uow.user_repo.get_by_name("user2")
     assert check_user
 
 
-def test_uow_contextmanager_rollback(uow):
+def test_uow_contextmanager_rollback(uow, monkeypatch):
+    commit = Mock(wraps=uow.commit)
+    monkeypatch.setattr(uow, "commit", commit)
     u2 = User("user2", "password2", "user2@example.org")
     g2 = Group("group2", u2)
 
-    try:
+    with pytest.raises(RuntimeError, match="nested scope failed"):
         with uow:
-            uow.group_repo.create(g2)
-            # causes block exit via exception, and rollback
-            raise Exception()
-    except Exception:
-        pass
+            try:
+                with uow():
+                    uow.group_repo.create(g2)
+                    uow.session.flush()
+                    raise ValueError("write failed")
+            except ValueError:
+                pass
 
+    commit.assert_not_called()
     uow.commit()  # should do nothing due to previous rollback
     check_user = uow.user_repo.get_by_name("user2")
     assert not check_user
+    assert "dioptra_uow_scope" not in uow.session.info
+
+    commit.side_effect = RuntimeError("commit failed")
+    with pytest.raises(RuntimeError, match="commit failed"):
+        with uow():
+            user = User("user3", "password3", "user3@example.org")
+            uow.group_repo.create(Group("group3", user))
+            uow.session.flush()
+    assert uow.user_repo.get_by_name("user3") is None
+    assert "dioptra_uow_scope" not in uow.session.info

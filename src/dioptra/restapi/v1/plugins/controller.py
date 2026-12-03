@@ -17,7 +17,7 @@
 """The module defining the endpoints for Plugin resources."""
 
 import uuid
-from typing import Any, cast
+from typing import cast
 
 import structlog
 from flask import request, send_file
@@ -27,8 +27,6 @@ from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import models
-from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.routes import V1_PLUGIN_FILES_ROUTE, V1_PLUGINS_ROUTE
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -59,6 +57,10 @@ from dioptra.restapi.v1.shared.tags.controller import (
 )
 
 from .schema import (
+    PluginDraftPageSchema,
+    PluginDraftResponseSchema,
+    PluginFileDraftPageSchema,
+    PluginFileDraftResponseSchema,
     PluginFileGetQueryParameters,
     PluginFileMutableFieldsSchema,
     PluginFilePageSchema,
@@ -69,11 +71,21 @@ from .schema import (
     PluginSchema,
 )
 from .service import (
+    PluginDraftsIdService,
+    PluginDraftsService,
+    PluginFileDraftsIdService,
+    PluginFileDraftsService,
+    PluginFileIdDraftService,
+    PluginFileSnapshotsIdService,
+    PluginFileSnapshotsService,
+    PluginIdDraftService,
     PluginIdFileIdService,
     PluginIdFileService,
     PluginIdService,
     PluginIdSnapshotIdService,
     PluginService,
+    PluginSnapshotsIdService,
+    PluginSnapshotsService,
 )
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -85,21 +97,20 @@ api: Namespace = Namespace("Plugins", description="Plugins endpoint")
 # They must be declared first because of an issue related interactions with the schemas.
 PluginFileSnapshotsResource = generate_nested_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.PluginFile,
     resource_type=EntityType.PLUGIN_FILE,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     base_resource_route=V1_PLUGINS_ROUTE,
-    searchable_fields=PluginRepository.FILE_SEARCHABLE_FIELDS,
     page_schema=PluginFilePageSchema,
     build_fn=utils.build_plugin_file,
+    service_type=PluginFileSnapshotsService,
 )
 PluginFileSnapshotsIdResource = generate_nested_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.PluginFile,
     resource_type=EntityType.PLUGIN_FILE,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     response_schema=PluginFileSchema,
     build_fn=utils.build_plugin_file,
+    service_type=PluginFileSnapshotsIdService,
 )
 
 
@@ -475,61 +486,67 @@ PluginDraftResource = generate_resource_drafts_endpoint(
     resource_type=EntityType.PLUGIN,
     route_prefix=V1_PLUGINS_ROUTE,
     request_schema=PluginSchema,
+    service_type=PluginDraftsService,
+    response_schema=PluginDraftResponseSchema,
+    page_schema=PluginDraftPageSchema,
 )
 PluginDraftIdResource = generate_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.PLUGIN,
     request_schema=PluginMutableFieldsSchema,
+    service_type=PluginDraftsIdService,
+    response_schema=PluginDraftResponseSchema,
 )
 PluginIdDraftResource = generate_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.PLUGIN,
     request_schema=PluginMutableFieldsSchema,
+    service_type=PluginIdDraftService,
+    response_schema=PluginDraftResponseSchema,
 )
 
 PluginFileDraftResource = generate_nested_resource_drafts_endpoint(
     api,
     resource_type=EntityType.PLUGIN_FILE,
-    base_resource_type=EntityType.PLUGIN,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     base_resource_route=V1_PLUGINS_ROUTE,
     request_schema=PluginFileSchema(exclude=["groupId"]),
+    service_type=PluginFileDraftsService,
+    response_schema=PluginFileDraftResponseSchema,
+    page_schema=PluginFileDraftPageSchema,
 )
 PluginFileDraftIdResource = generate_nested_resource_drafts_id_endpoint(
     api,
     resource_type=EntityType.PLUGIN_FILE,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     request_schema=PluginFileSchema(exclude=["groupId"]),
+    service_type=PluginFileDraftsIdService,
+    response_schema=PluginFileDraftResponseSchema,
 )
 PluginFileIdDraftResource = generate_nested_resource_id_draft_endpoint(
     api,
     resource_type=EntityType.PLUGIN_FILE,
-    base_resource_type=EntityType.PLUGIN,
     resource_route=V1_PLUGIN_FILES_ROUTE,
     request_schema=PluginFileSchema(exclude=["groupId"]),
+    service_type=PluginFileIdDraftService,
+    response_schema=PluginFileDraftResponseSchema,
 )
-
-
-def build_plugin(plugin: utils.PluginWithFilesDict) -> dict[str, Any]:
-    plugin["plugin_files"] = plugin["plugin"].plugin_files
-    return utils.build_plugin(plugin)
 
 
 PluginSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
-    resource_model=models.Plugin,
     resource_type=EntityType.PLUGIN,
     route_prefix=V1_PLUGINS_ROUTE,
-    searchable_fields=PluginRepository.SEARCHABLE_FIELDS,
     page_schema=PluginPageSchema,
-    build_fn=build_plugin,
+    build_fn=utils.build_plugin,
+    service_type=PluginSnapshotsService,
 )
 PluginSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
-    resource_model=models.Plugin,
     resource_type=EntityType.PLUGIN,
     response_schema=PluginSchema,
-    build_fn=build_plugin,
+    build_fn=utils.build_plugin,
+    service_type=PluginSnapshotsIdService,
 )
 
 PluginTagsResource = generate_resource_tags_endpoint(

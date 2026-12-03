@@ -245,6 +245,46 @@ class JobRepository:
 
         return job
 
+    def get_one_snapshot(
+        self,
+        resource_id: int,
+        snapshot_id: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> Job:
+        """Get a specific snapshot belonging to the given job resource."""
+        utils.assert_resource_exists(
+            self.session, resource_id, deletion_policy, resource_type=EntityType.JOB
+        )
+        return utils.get_one_snapshot(
+            self.session,
+            Job,
+            resource_id,
+            snapshot_id,
+            deletion_policy,
+            resource_type=EntityType.JOB,
+        )
+
+    def get_snapshots_paged(
+        self,
+        resource_id: int,
+        filters: list[dict],
+        page_start: int,
+        page_length: int,
+        deletion_policy: utils.DeletionPolicy,
+    ) -> tuple[Sequence[Job], int]:
+        """Get job history and its matching count, oldest snapshots first."""
+        return utils.get_snapshots_paged(
+            self.session,
+            Job,
+            resource_id,
+            EntityType.JOB,
+            self.SEARCHABLE_FIELDS,
+            filters,
+            page_start,
+            page_length,
+            deletion_policy,
+        )
+
     def get_by_filters_paged(
         self,
         group: Group | int | None,

@@ -1469,7 +1469,9 @@ def test_manage_existing_entrypoint_draft(
             "artifactGraph": "",
             "parameters": parameters,
             "artifactParameters": [],
-            "queues": queue_ids,
+            "queues": entrypoint["queues"],
+            "plugins": entrypoint["plugins"],
+            "artifactPlugins": entrypoint["artifactPlugins"],
         },
     }
     draft_mod_expected = {
@@ -1485,7 +1487,9 @@ def test_manage_existing_entrypoint_draft(
             "artifactGraph": "",
             "parameters": parameters,
             "artifactParameters": [],
-            "queues": queue_ids,
+            "queues": entrypoint["queues"],
+            "plugins": entrypoint["plugins"],
+            "artifactPlugins": entrypoint["artifactPlugins"],
         },
     }
 
@@ -1587,6 +1591,41 @@ def test_manage_new_entrypoint_drafts(
     }
 
     # Expected responses
+    plugin = dioptra_client.plugins.get_by_id(plugin_ids[0]).json()
+    plugin_ref = {
+        "id": plugin["id"],
+        "name": plugin["name"],
+        "snapshotId": plugin["snapshot"],
+        "latestSnapshot": True,
+        "url": f"/api/v1/plugins/{plugin['id']}/snapshots/{plugin['snapshot']}",
+        "files": [
+            {
+                "id": file["id"],
+                "filename": file["filename"],
+                "snapshotId": file["snapshot"],
+                "url": (
+                    f"/api/v1/plugins/{plugin['id']}/files/{file['id']}"
+                    f"/snapshots/{file['snapshot']}"
+                ),
+                "tasks": file["tasks"],
+            }
+            for file in (
+                registered_plugin_with_files["plugin_file1"],
+                registered_plugin_with_files["plugin_file2"],
+                registered_plugin_with_files["plugin_file3"],
+            )
+        ],
+    }
+    queue_refs = [
+        {
+            "id": queue["id"],
+            "name": queue["name"],
+            "group": queue["group"],
+            "deleted": queue["deleted"],
+            "url": f"/api/v1/queues/{queue['id']}",
+        }
+        for queue in (registered_queues["queue1"], registered_queues["queue3"])
+    ]
     draft1_expected = {
         "user_id": auth_account["id"],
         "group_id": group_id,
@@ -1597,7 +1636,7 @@ def test_manage_new_entrypoint_drafts(
             "artifactGraph": "",
             "parameters": parameters,
             "artifactParameters": [],
-            "plugins": plugin_ids,
+            "plugins": [plugin_ref],
             "artifactPlugins": [],
             "queues": [],
         },
@@ -1612,12 +1651,9 @@ def test_manage_new_entrypoint_drafts(
             "artifactGraph": "",
             "parameters": parameters,
             "artifactParameters": [],
-            "plugins": plugin_ids,
+            "plugins": [plugin_ref],
             "artifactPlugins": [],
-            "queues": [
-                registered_queues["queue1"]["id"],
-                registered_queues["queue3"]["id"],
-            ],
+            "queues": queue_refs,
         },
     }
     draft1_mod_expected = {
@@ -1630,7 +1666,7 @@ def test_manage_new_entrypoint_drafts(
             "artifactGraph": "",
             "parameters": parameters,
             "artifactParameters": [],
-            "plugins": plugin_ids,
+            "plugins": [plugin_ref],
             "artifactPlugins": [],
             "queues": [],
         },
@@ -1753,7 +1789,6 @@ def test_manage_entrypoint_snapshots(
         dioptra_client.entrypoints.snapshots,
         resource_to_rename=entrypoint_to_rename.copy(),
         modified_resource=modified_entrypoint.copy(),
-        drop_additional_fields=["queues"],
     )
 
 def test_tag_entrypoint(
