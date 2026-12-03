@@ -34,7 +34,6 @@ from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.models.plugins import PluginTaskOutputParameter
-from dioptra.restapi.db.models.users import User
 from dioptra.restapi.db.repository.utils import (
     assert_resource_exists,
     assert_user_in_group,
