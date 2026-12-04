@@ -10,16 +10,16 @@
     option-label="name"
     option-value="id"
     input-debounce="300"
+    :placeholder="insideLabel && !hasSelection ? insideLabel : undefined"
+    :aria-label="insideLabel || undefined"
     v-bind="$attrs"
     @update:model-value="(val) => $emit('update:model-value', val)"
   >
-    <template #before>
-      <div
-        v-if="label"
-        class="field-label"
-      >
-        {{ label }}
-      </div>
+    <template
+      v-if="label && !insideLabel"
+      #before
+    >
+      <div class="field-label">{{ label }}</div>
     </template>
     <template
       v-if="multiple"
@@ -63,7 +63,7 @@
         <q-item-section>
           <q-item-label>{{ scope.opt.name }}</q-item-label>
           <q-item-label
-            v-if="scope.opt.description"
+            v-if="scope.opt.description && scope.opt.description !== scope.opt.name"
             caption
           >
             {{ scope.opt.description }}
@@ -115,6 +115,15 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  insideLabel: {
+    type: String,
+    default: "",
+  },
+});
+
+const hasSelection = computed(() => {
+  const { modelValue } = props;
+  return Array.isArray(modelValue) ? modelValue.length > 0 : modelValue != null && modelValue !== "";
 });
 
 defineEmits(["update:model-value", "sync"]);

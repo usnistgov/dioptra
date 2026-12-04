@@ -430,26 +430,22 @@
             </template>
             <template #body-cell-artifact="cellProps">
               <div class="row">
-                <q-select
+                <ResourcePicker
                   v-model="cellProps.row.selectedArtifact"
-                  label="Artifact"
-                  dense
-                  outlined
-                  :options="getMatchingArtifacts(cellProps.row.outputParams)"
-                  option-label="description"
+                  :options="cellProps.row.artifactOptions"
+                  resourceType="artifact"
+                  label="Artifact:"
+                  :multiple="false"
                   clearable
                   class="col"
+                  insideLabel="Select Artifact"
+                  @filter="(search, update, abort) => loadArtifactOptions(cellProps.row, search, update, abort)"
                   @update:model-value="onSelectArtifact(cellProps.row)"
                 >
-                  <template #option="scope">
-                    <q-item v-bind="scope.itemProps">
-                      <q-item-section>
-                        <q-item-label>Description: {{ scope.opt.description }}</q-item-label>
-                        <q-item-label caption>Job ID: {{ scope.opt.job }}</q-item-label>
-                      </q-item-section>
-                    </q-item>
+                  <template #option-extra="{ opt }">
+                    <q-item-label caption>Job ID: {{ opt.job }}</q-item-label>
                   </template>
-                </q-select>
+                </ResourcePicker>
                 <q-checkbox
                   v-model="cellProps.row.showSnapshotDropdown"
                   checked-icon="history"
@@ -829,6 +825,7 @@ watch(
           artifactParameters.value.push({
             name: artifactParam.name,
             outputParams: artifactParam.outputParams,
+            artifactOptions: [],
             selectedArtifact: null,
             selectedArtifactSnapshot: null,
             artifactSnapshotOptions: [],
@@ -1177,79 +1174,49 @@ async function getResource(type, id) {
   }
 }
 
-const artifacts = ref([]);
-
-async function getArtifacts() {
+async function loadArtifactOptions(row, search, update, abort) {
+  const outputParams = row.outputParams.map((param) => param.parameterType.id);
   try {
-    const res = await api.getData("artifacts", {
-      search: "",
-      rowsPerPage: 0, // get all
+    const res = await api.getArtifacts({
+      search,
+      rowsPerPage: 0,
       index: 0,
+      outputParams,
     });
-    artifacts.value = res.data.data;
+    update(() => {
+      // The API cannot express a filter for exactly zero outputs.
+      const artifacts = outputParams.length
+        ? res.data.data
+        : res.data.data.filter((artifact) => artifact.task.outputParams?.length === 0);
+      row.artifactOptions = artifacts.map((artifact) => ({
+        ...artifact,
+        name: artifact.description || artifact.artifactPath || `Artifact ${artifact.id}`,
+      }));
+    });
   } catch (err) {
-    console.log("err = ", err);
-    notify.error(err.response.data.message);
+    abort();
+    notify.error(err.response?.data?.message ?? "Unable to load artifacts");
   }
-}
-
-function getMatchingArtifacts(outputParams) {
-  const outputParamTypes = outputParams.map((param) => param.parameterType.id);
-  const matchingArtifacts = [];
-  artifacts.value.forEach((artifact) => {
-    if (artifact.task.outputParams) {
-      const artifactOutputTypes = artifact.task.outputParams.map((param) => param.parameterType.id);
-      if (arraysEqual(outputParamTypes, artifactOutputTypes)) {
-        matchingArtifacts.push(artifact);
-      }
-    }
-  });
-  return matchingArtifacts;
 }
 
 async function onSelectArtifact(row) {
+  const artifact = row.selectedArtifact;
   row.selectedArtifactSnapshot = null;
-  if (!row.selectedArtifact) {
-    row.artifactSnapshotOptions = [];
-    return;
-  }
-  const list = await getMatchingArtifactSnapshots(row.outputParams, row.selectedArtifact.id);
-  row.artifactSnapshotOptions = Array.isArray(list) ? list : [];
-  row.selectedArtifactSnapshot = list.find((snapshot) => snapshot.latestSnapshot);
-}
+  row.artifactSnapshotOptions = [];
+  if (!artifact) return;
 
-async function getMatchingArtifactSnapshots(outputParams, artifactId) {
-  if (!artifactId) return [];
-  const outputParamTypes = outputParams.map((param) => param.parameterType.id);
-  const matchingArtifactSnapshots = [];
+  const outputParamTypes = row.outputParams.map((param) => param.parameterType.id);
   try {
-    const snapRes = await api.getSnapshots("artifacts", artifactId);
-    snapRes.data.data.forEach((snapshot) => {
-      if (snapshot.task.outputParams) {
-        const artifactOutputTypes = snapshot.task.outputParams.map((param) => param.parameterType.id);
-        if (arraysEqual(outputParamTypes, artifactOutputTypes)) {
-          matchingArtifactSnapshots.push(snapshot);
-        }
-      }
-    });
-    matchingArtifactSnapshots.sort((a, b) => b.snapshot - a.snapshot);
-    return matchingArtifactSnapshots;
+    const { data } = await api.getSnapshots("artifacts", artifact.id, outputParamTypes);
+    if (row.selectedArtifact !== artifact) return;
+    row.artifactSnapshotOptions = data.data.sort((a, b) => b.snapshot - a.snapshot);
+    row.selectedArtifactSnapshot = row.artifactSnapshotOptions.find((snapshot) => snapshot.latestSnapshot);
   } catch (err) {
     console.warn(err);
   }
 }
 
-function arraysEqual(a = [], b = []) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
 onMounted(async () => {
-  getArtifacts();
-
   // if re-running a job
   if (history.state.oldJobId) {
     oldJob.value = (await api.getSnapshot("jobs", history.state.oldJobId, history.state.jobSnapshotId)).data;

@@ -177,10 +177,37 @@ export async function getData<T extends ResourceType>(
   return res;
 }
 
-export async function getSnapshots<T extends ResourceType>(type: T, id: number) {
+export async function getArtifacts({ outputParams, ...pagination }: Pagination & { outputParams?: number[] }) {
+  const outputTypes = outputParams?.length ? outputParams.join(",") : undefined;
+  const res = await axios.get("/api/artifacts/", {
+    params: {
+      index: pagination.index,
+      pageLength: pagination.rowsPerPage === 0 ? 100 : pagination.rowsPerPage,
+      search: pagination.search,
+      sortBy: pagination.sortBy,
+      descending: pagination.descending,
+      outputParams: outputTypes,
+    },
+  });
+
+  if (pagination.rowsPerPage === 0) {
+    let nextUrl = res.data.next;
+    while (nextUrl) {
+      // The artifact endpoint's paging links omit the output type filter.
+      const page = await axios.get(nextUrl, { params: { outputParams: outputTypes } });
+      res.data.data.push(...page.data.data);
+      nextUrl = page.data.next;
+    }
+  }
+
+  return res;
+}
+
+export async function getSnapshots<T extends ResourceType>(type: T, id: number, outputParams?: number[]) {
   const res = await axios.get(`/api/${type}/${id}/snapshots`, {
     params: {
       pageLength: 100,
+      outputParams: outputParams?.join(","),
     },
   });
 

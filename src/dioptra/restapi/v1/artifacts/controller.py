@@ -22,7 +22,7 @@ import tempfile
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from urllib.parse import unquote
 
 import structlog
@@ -31,6 +31,7 @@ from flask_accepts import accepts, responds
 from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
+from sqlalchemy import ColumnElement
 from structlog.stdlib import BoundLogger
 from werkzeug.wsgi import ClosingIterator
 
@@ -54,8 +55,14 @@ from .schema import (
     ArtifactMutableFieldsSchema,
     ArtifactPageSchema,
     ArtifactSchema,
+    ArtifactSnapshotsGetQueryParameters,
 )
-from .service import SEARCHABLE_FIELDS, ArtifactIdService, ArtifactService
+from .service import (
+    SEARCHABLE_FIELDS,
+    ArtifactIdService,
+    ArtifactService,
+    match_output_params,
+)
 from .snapshot import ArtifactSnapshotIdService
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -333,6 +340,17 @@ class ArtifactSnapshotIdContentsEndpoint(Resource):
         )
 
 
+def _snapshot_output_filter(
+    query: dict[str, Any],
+) -> tuple[tuple[ColumnElement[bool], ...], dict[str, str]]:
+    output_params = query["output_params"]
+    if output_params is None:
+        return (), {}
+    return (match_output_params(output_params),), {
+        "outputParams": ",".join(map(str, output_params))
+    }
+
+
 ArtifactSnapshotsResource = generate_resource_snapshots_endpoint(
     api=api,
     resource_model=models.Artifact,
@@ -341,6 +359,8 @@ ArtifactSnapshotsResource = generate_resource_snapshots_endpoint(
     searchable_fields=SEARCHABLE_FIELDS,
     page_schema=ArtifactPageSchema,
     build_fn=utils.build_artifact,
+    query_params_schema=ArtifactSnapshotsGetQueryParameters,
+    filter_fn=_snapshot_output_filter,
 )
 ArtifactSnapshotsIdResource = generate_resource_snapshots_id_endpoint(
     api=api,
