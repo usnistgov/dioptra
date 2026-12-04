@@ -1,0 +1,90 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+name: Import historical image build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact stable or development package version.
+        type: string
+        required: true
+      digests:
+        description: JSON object mapping all seven service names to the expected image index digests for this version.
+        type: string
+        required: true
+      dry_run:
+        description: Verify the release and preview the numbered tags without writing to GHCR.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  import:
+    if: github.repository == 'usnistgov/dioptra' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency:
+      # All workflows that assign numbered builds must share this group.
+      group: tag-completed-image-build
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The importer resolves the original Git tag to its commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+          enable-cache: false
+
+      - uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - name: Install crane
+        if: ${{ !inputs.dry_run }}
+        run: |
+          GOBIN="$RUNNER_TEMP/crane-bin" go install github.com/google/go-containerregistry/cmd/crane@v0.20.7
+          echo "$RUNNER_TEMP/crane-bin" >> "$GITHUB_PATH"
+
+      - name: Log in to GHCR
+        if: ${{ !inputs.dry_run }}
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify and import historical build
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          DIGESTS: ${{ inputs.digests }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          options=()
+          if [[ "$DRY_RUN" == false ]]; then
+            options+=(--apply)
+          fi
+          uv run --no-project --script .github/scripts/import_historical_build.py \
+            --registry-script .github/scripts/registry.py --public-key keys/dioptra.pub \
+            --version "$VERSION" --digests "$DIGESTS" "${options[@]}"

@@ -143,7 +143,7 @@ A build is complete only when all seven service images pass build, image index a
 
 ## Completed-build discovery
 
-Completed-build records are published independently to the NIST documentation site (<https://pages.nist.gov/dioptra/>) and to GitHub Releases. A publication failure on one host does not block the other, and missing records can be republished from retained build metadata without rebuilding images.
+Completed-build records for stable releases and development snapshots are published independently to the NIST documentation site (<https://pages.nist.gov/dioptra/>) and to GitHub Releases. A publication failure on one host does not block the other, and missing records can be republished from the container registry without rebuilding images.
 
 Discovery and deployment rules:
 
