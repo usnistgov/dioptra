@@ -27,6 +27,10 @@ on:
 jobs:
   docs:
     runs-on: ubuntu-24.04
+    concurrency:
+      # Serialize main deployments and give each other build its own group.
+      group: sphinx-docs-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
 
@@ -42,6 +46,13 @@ jobs:
 
       - name: build the documentation
         run: uvx -p "3.11" tox run -e docs
+
+      - name: Generate release indexes for the NIST site
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: ./.github/actions/update-release-indexes
+        with:
+          output-dir: docs/build/release-indexes
+          public-key: keys/dioptra.pub
 
       - name: archive the documentation
         uses: actions/upload-artifact@v7

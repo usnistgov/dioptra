@@ -11,6 +11,7 @@ This reference describes the GitHub Actions workflows, container image tags, and
 | Stable Python wheel and source distribution | [PyPI](https://pypi.org/project/dioptra-platform/) | Normalized project version. |
 | Development Python wheel and source distribution | [TestPyPI](https://test.pypi.org/project/dioptra-platform/) | Normalized project version. |
 | Service container images | [GHCR](https://github.com/orgs/usnistgov/packages?repo_name=dioptra) | Tags listed in the [image tag inventory](#image-tag-inventory). |
+| Release indexes | The [`release-indexes` GitHub Release](https://github.com/usnistgov/dioptra/releases/tag/release-indexes) and the `release-indexes/` directory on [NIST Pages](https://pages.nist.gov/dioptra/). | One file per channel, `stable.json` or `development.json` ([release index format](../../.github/actions/update-release-indexes/README.md#release-index-format)). |
 | Sphinx documentation site | [NIST Pages](https://pages.nist.gov/dioptra/) (`nist-pages` branch) | Documentation built from `main`. |
 
 Container images are built from the repository source tree and `uv.lock`, not from the PyPI wheel. The source distribution includes `uv.lock`, while the wheel and source metadata publish the version ranges declared in `pyproject.toml`.
@@ -36,7 +37,9 @@ Container images are built from the repository source tree and `uv.lock`, not fr
 | [release.yml](../../.github/workflows/release.yml) | Tag push matching `*.*.*`. | Runs unit tests, validates the tag against `pyproject.toml`, builds distributions, and publishes to PyPI or TestPyPI via OIDC trusted publishing. | A failed test or version mismatch blocks the package upload. Does not stop `docker-images.yml`. |
 | [docker-images.yml](../../.github/workflows/docker-images.yml) | Pushes to `main` and `dev`, PRs targeting them, tags matching `*.*.*`, and Sundays at 03:00 UTC (`0 3 * * 0`). | Builds and pushes platform images, assembles image indexes, and signs and verifies them. | Images are pushed to GHCR before they are signed and verified. |
 | [tox-tests.yml](../../.github/workflows/tox-tests.yml) | Branch pushes, tag pushes, and manual dispatch. | Runs linting, type checks, unit tests, and deployment template tests (`pytest-cookiecutter`). | Reports a failed check on the commit or PR. |
-| [sphinx-docs.yml](../../.github/workflows/sphinx-docs.yml) | Branch pushes, tag pushes, and manual dispatch. | Builds the Sphinx documentation and OpenAPI spec. Builds on `main` deploy `docs/build` to `nist-pages`. | Deploys on `main` push without waiting for tag workflows. |
+| [sphinx-docs.yml](../../.github/workflows/sphinx-docs.yml) | Branch pushes, tag pushes, and manual dispatch. | Builds the Sphinx documentation and OpenAPI spec. Builds on `main` generate the release indexes and deploy `docs/build` to `nist-pages`. | Deploys on `main` push without waiting for tag workflows. |
+| [publish-release-indexes.yml](../../.github/workflows/publish-release-indexes.yml) | Daily at 06:17 UTC and manual dispatch on `main` (`dry_run`). | Updates missing or outdated GitHub Release assets and dispatches `sphinx-docs.yml` on `main` when a NIST index needs updating. | A generation failure stops both operations. A GitHub asset failure still allows the NIST dispatch. |
+| [import-historical-build.yml](../../.github/workflows/import-historical-build.yml) | Manual dispatch on `main` (`version`, `digests`, `dry_run`). | The [import script](../../.github/scripts/docs/import-historical-build.md) verifies the seven release images and previews their `<version>-build1` tags by default. Setting `dry_run` to `false` applies the tags in GHCR. | An existing numbered tag or a failed check stops the import. A failure during tagging can leave a partial build. |
 | [refresh-uv-lock.yml](../../.github/workflows/refresh-uv-lock.yml) | Mondays at 08:37 UTC (`37 8 * * 1`) and manual dispatch (`target_branch`, `dry_run`). | Refreshes `main` and `dev` independently, opens or updates PRs, removes obsolete candidates, and dispatches tox and Sphinx validation. | Failed or missing validation fails the target job; the other target continues. |
 
 See the [lockfile refresh README](../../.github/actions/refresh-uv-lock/README.md) for inputs, generated resources, validation reporting, and failure recovery.
@@ -112,3 +115,5 @@ Third-party container tags in the deployment template (`postgres`, `redis`, `min
 -   [How to Bump the Dev Branch Version](how-to-bump-dev-branch-version.md)
 -   [How to Create a Release](how-to-create-a-release.md)
 -   [How to Check Published Versions](how-to-check-published-versions.md)
+-   [How to Repair Release Indexes](how-to-repair-release-indexes.md)
+-   [How to Import a Historical Build](how-to-import-a-historical-build.md)

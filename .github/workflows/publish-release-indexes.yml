@@ -1,0 +1,119 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+name: Publish release indexes
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview release asset updates and the NIST documentation dispatch.
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  publish:
+    if: github.repository == 'usnistgov/dioptra' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-release-indexes-${{ inputs.dry_run && 'preview' || 'publish' }}
+      cancel-in-progress: false
+    env:
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Generate and compare release indexes
+        id: indexes
+        uses: ./.github/actions/update-release-indexes
+        with:
+          output-dir: ${{ runner.temp }}/release-indexes
+          public-key: keys/dioptra.pub
+          dry-run: ${{ env.DRY_RUN }}
+
+      - name: Publish GitHub Release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE_FILE: ${{ steps.indexes.outputs.stable-file }}
+          DEVELOPMENT_FILE: ${{ steps.indexes.outputs.development-file }}
+          STABLE_STATUS: ${{ fromJSON(steps.indexes.outputs.github-status).stable.status }}
+          DEVELOPMENT_STATUS: ${{ fromJSON(steps.indexes.outputs.github-status).development.status }}
+        run: |
+          echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
+          options=(--repository "$GITHUB_REPOSITORY" --release-tag release-indexes)
+          if [[ "$DRY_RUN" == true ]]; then
+            options+=(--dry-run)
+          fi
+
+          publish_asset() {
+            local file=$1 status=$2
+            if ! uv run --no-project --script .github/scripts/publish_release_asset.py \
+              "${options[@]}" --status "$status" "$file" | tee -a "$GITHUB_STEP_SUMMARY"; then
+              echo "- Could not finish publishing ${file##*/}. See the step log." >> "$GITHUB_STEP_SUMMARY"
+              return 1
+            fi
+          }
+
+          result=0
+          publish_asset "$STABLE_FILE" "$STABLE_STATUS" || result=1
+          publish_asset "$DEVELOPMENT_FILE" "$DEVELOPMENT_STATUS" || result=1
+          exit "$result"
+
+      - name: Request NIST documentation deployment
+        if: ${{ !cancelled() && steps.indexes.outcome == 'success' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STABLE_STATUS: ${{ fromJSON(steps.indexes.outputs.nist-status).stable.status }}
+          DEVELOPMENT_STATUS: ${{ fromJSON(steps.indexes.outputs.nist-status).development.status }}
+        run: |
+          echo "## NIST documentation site" >> "$GITHUB_STEP_SUMMARY"
+          echo "Stable is $STABLE_STATUS. Development is $DEVELOPMENT_STATUS." >> "$GITHUB_STEP_SUMMARY"
+          for status in "$STABLE_STATUS" "$DEVELOPMENT_STATUS"; do
+            case "$status" in
+              current|missing|outdated) ;;
+              *)
+                echo "Cannot determine whether to dispatch." >> "$GITHUB_STEP_SUMMARY"
+                exit 1
+                ;;
+            esac
+          done
+
+          if [[ "$STABLE_STATUS" == current && "$DEVELOPMENT_STATUS" == current ]]; then
+            exit 0
+          elif [[ "$DRY_RUN" == true ]]; then
+            result="Would dispatch sphinx-docs.yml on main."
+          elif gh workflow run sphinx-docs.yml --repo "$GITHUB_REPOSITORY" --ref main; then
+            result="Dispatched sphinx-docs.yml on main."
+          else
+            echo "Dispatch of sphinx-docs.yml failed." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "$result" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report a generation failure
+        if: ${{ failure() && steps.indexes.outcome != 'success' }}
+        run: |
+          echo "GitHub Release and NIST publication were skipped because generation did not complete." >> "$GITHUB_STEP_SUMMARY"
