@@ -565,6 +565,40 @@ def test_artifact_snapshots_filter_by_output_types(
     assert client.get(route).json["totalNumResults"] == 6
     latest = client.get(collection, query_string={"outputParams": query}).json
     assert [item["snapshot"] for item in latest["data"]] == [second_match]
+
+    zero_output_ids = sorted(
+        registered_artifacts[name]["id"] for name in ("artifact2", "artifact3")
+    )
+    for resource_id in zero_output_ids:
+        result = dioptra_client.artifacts.modify_by_id(
+            resource_id,
+            plugin_snapshot_id=plugin_snapshot,
+            task_id=tasks["Empty"],
+            description="Zero outputs",
+        )
+        assert result.status_code == HTTPStatus.OK
+
+    zero_page = client.get(
+        collection,
+        query_string={
+            "outputParams": "",
+            "pageLength": 1,
+            "sortBy": "id",
+            "descending": "false",
+        },
+    ).json
+    assert zero_page["totalNumResults"] == 2
+    assert [item["id"] for item in zero_page["data"]] == zero_output_ids[:1]
+    assert parse_qs(urlsplit(zero_page["next"]).query, keep_blank_values=True)[
+        "outputParams"
+    ] == [""]
+    next_response = client.get(zero_page["next"], follow_redirects=True)
+    assert next_response.status_code == HTTPStatus.OK
+    next_zero_page = next_response.json
+    assert next_zero_page["totalNumResults"] == 2
+    assert [item["id"] for item in next_zero_page["data"]] == zero_output_ids[1:]
+    assert client.get(collection).json["totalNumResults"] == len(registered_artifacts)
+
     assert (
         client.get(route, query_string={"outputParams": "invalid"}).status_code
         == HTTPStatus.BAD_REQUEST

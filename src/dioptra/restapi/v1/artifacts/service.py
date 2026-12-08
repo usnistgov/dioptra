@@ -312,7 +312,7 @@ class ArtifactService(object):
                 construct_sql_query_filters(search_string, SEARCHABLE_FIELDS)
             )
 
-        if output_params:
+        if output_params is not None:
             filters.append(match_output_params(output_params))
 
         stmt = (

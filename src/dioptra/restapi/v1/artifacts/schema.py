@@ -220,15 +220,13 @@ class DelimitedIntegerList(fields.Field):
         self,
         *,
         delimiter: str = ",",
-        allow_empty: bool = False,
         **additional_metadata,
     ) -> None:
         super().__init__(**additional_metadata)
         self.delimiter = delimiter
-        self.allow_empty = allow_empty
 
     def _deserialize(self, value, attr, data, **kwargs) -> List[int]:
-        if self.allow_empty and value == "":
+        if value == "":
             return []
         try:
             return [int(v) for v in value.split(self.delimiter)]
@@ -240,32 +238,11 @@ class DelimitedIntegerList(fields.Field):
             ) from None
 
 
-class ArtifactGetQueryParameters(
-    PagingQueryParametersSchema,
-    GroupIdQueryParametersSchema,
-    SearchQueryParametersSchema,
-    SortByGetQueryParametersSchema,
-):
-    """The query parameters for the GET method of the /artifacts endpoint."""
+class ArtifactOutputParamsQueryParameters(Schema):
+    """Shared output-type filter for artifacts and their snapshots."""
 
     outputParams = DelimitedIntegerList(
         attribute="output_params",
-        metadata={
-            "description": (
-                "Ordered List of Plugin Task Parameter Ids of the output values "
-                "produced by the ArtifactTask associated with the target Artifacts."
-            )
-        },
-        load_default=None,
-    )
-
-
-class ArtifactSnapshotsGetQueryParameters(ResourceGetQueryParameters):
-    """Query parameters for listing snapshots of an artifact."""
-
-    outputParams = DelimitedIntegerList(
-        attribute="output_params",
-        allow_empty=True,
         load_default=None,
         metadata={
             "description": (
@@ -274,3 +251,19 @@ class ArtifactSnapshotsGetQueryParameters(ResourceGetQueryParameters):
             )
         },
     )
+
+
+class ArtifactGetQueryParameters(
+    PagingQueryParametersSchema,
+    GroupIdQueryParametersSchema,
+    SearchQueryParametersSchema,
+    SortByGetQueryParametersSchema,
+    ArtifactOutputParamsQueryParameters,
+):
+    """The query parameters for the GET method of the /artifacts endpoint."""
+
+
+class ArtifactSnapshotsGetQueryParameters(
+    ResourceGetQueryParameters, ArtifactOutputParamsQueryParameters
+):
+    """Query parameters for listing snapshots of an artifact."""

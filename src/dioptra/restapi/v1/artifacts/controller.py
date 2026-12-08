@@ -129,6 +129,7 @@ class ArtifactEndpoint(Resource):
             sort_by=sort_by_string,
             descending=descending,
             show_deleted=None,
+            extra_query_params=_output_params_query(output_params),
         )
 
     @login_required
@@ -346,9 +347,13 @@ def _snapshot_output_filter(
     output_params = query["output_params"]
     if output_params is None:
         return (), {}
-    return (match_output_params(output_params),), {
-        "outputParams": ",".join(map(str, output_params))
-    }
+    return (match_output_params(output_params),), _output_params_query(output_params)
+
+
+def _output_params_query(output_params: list[int] | None) -> dict[str, str]:
+    if output_params is None:
+        return {}
+    return {"outputParams": ",".join(map(str, output_params))}
 
 
 ArtifactSnapshotsResource = generate_resource_snapshots_endpoint(

@@ -178,7 +178,6 @@ export async function getData<T extends ResourceType>(
 }
 
 export async function getArtifacts({ outputParams, ...pagination }: Pagination & { outputParams?: number[] }) {
-  const outputTypes = outputParams?.length ? outputParams.join(",") : undefined;
   const res = await axios.get("/api/artifacts/", {
     params: {
       index: pagination.index,
@@ -186,15 +185,14 @@ export async function getArtifacts({ outputParams, ...pagination }: Pagination &
       search: pagination.search,
       sortBy: pagination.sortBy,
       descending: pagination.descending,
-      outputParams: outputTypes,
+      outputParams: outputParams?.join(","),
     },
   });
 
   if (pagination.rowsPerPage === 0) {
     let nextUrl = res.data.next;
     while (nextUrl) {
-      // The artifact endpoint's paging links omit the output type filter.
-      const page = await axios.get(nextUrl, { params: { outputParams: outputTypes } });
+      const page = await axios.get(nextUrl);
       res.data.data.push(...page.data.data);
       nextUrl = page.data.next;
     }

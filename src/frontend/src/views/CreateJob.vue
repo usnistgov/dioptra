@@ -1184,11 +1184,7 @@ async function loadArtifactOptions(row, search, update, abort) {
       outputParams,
     });
     update(() => {
-      // The API cannot express a filter for exactly zero outputs.
-      const artifacts = outputParams.length
-        ? res.data.data
-        : res.data.data.filter((artifact) => artifact.task.outputParams?.length === 0);
-      row.artifactOptions = artifacts.map((artifact) => ({
+      row.artifactOptions = res.data.data.map((artifact) => ({
         ...artifact,
         name: artifact.description || artifact.artifactPath || `Artifact ${artifact.id}`,
       }));
