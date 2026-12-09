@@ -458,7 +458,7 @@ def _validate_child_path(path: str, repository_uri: str) -> None:
         validate_artifact_child_path(path)
         if repository_uri.startswith("s3:"):
             return
-        decoded_path = mlflow.utils.uri.validate_path_is_safe(path)  # type: ignore[no-untyped-call]
+        decoded_path = mlflow.utils.uri.validate_path_is_safe(path)
         if decoded_path != path:
             raise ValueError("MLflow would change the child path.")
         if (
