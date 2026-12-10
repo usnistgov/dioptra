@@ -20,20 +20,21 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Preview release asset updates and the NIST documentation dispatch.
+        description: Preview release asset updates and the documentation site deployment dispatch.
         type: boolean
         default: false
   schedule:
     - cron: "17 6 * * *"
 
-permissions:
-  contents: write
-  actions: write
+permissions: {}
 
 jobs:
   publish:
-    if: github.repository == 'usnistgov/dioptra' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
     concurrency:
       group: publish-release-indexes-${{ inputs.dry_run && 'preview' || 'publish' }}
       cancel-in-progress: false
@@ -49,7 +50,8 @@ jobs:
         uses: ./.github/actions/update-release-indexes
         with:
           output-dir: ${{ runner.temp }}/release-indexes
-          public-key: keys/dioptra.pub
+          public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+          site-url: ${{ vars.DOCS_PUBLISH_BRANCH != '' && vars.DOCS_SITE_URL || '' }}
           dry-run: ${{ env.DRY_RUN }}
 
       - name: Publish GitHub Release assets
@@ -58,8 +60,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           STABLE_FILE: ${{ steps.indexes.outputs.stable-file }}
           DEVELOPMENT_FILE: ${{ steps.indexes.outputs.development-file }}
-          STABLE_STATUS: ${{ fromJSON(steps.indexes.outputs.github-status).stable.status }}
-          DEVELOPMENT_STATUS: ${{ fromJSON(steps.indexes.outputs.github-status).development.status }}
+          STABLE_STATUS: ${{ fromJSON(steps.indexes.outputs.release-status).stable.status }}
+          DEVELOPMENT_STATUS: ${{ fromJSON(steps.indexes.outputs.release-status).development.status }}
         run: |
           echo "## GitHub Release" >> "$GITHUB_STEP_SUMMARY"
           options=(--repository "$GITHUB_REPOSITORY" --release-tag release-indexes)
@@ -81,15 +83,21 @@ jobs:
           publish_asset "$DEVELOPMENT_FILE" "$DEVELOPMENT_STATUS" || result=1
           exit "$result"
 
-      - name: Request NIST documentation deployment
+      - name: Request documentation site deployment
         if: ${{ !cancelled() && steps.indexes.outcome == 'success' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          STABLE_STATUS: ${{ fromJSON(steps.indexes.outputs.nist-status).stable.status }}
-          DEVELOPMENT_STATUS: ${{ fromJSON(steps.indexes.outputs.nist-status).development.status }}
+          STABLE_STATUS: ${{ fromJSON(steps.indexes.outputs.site-status || '{}').stable.status }}
+          DEVELOPMENT_STATUS: ${{ fromJSON(steps.indexes.outputs.site-status || '{}').development.status }}
+          DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL }}
+          DOCS_PUBLISH_BRANCH: ${{ vars.DOCS_PUBLISH_BRANCH }}
         run: |
-          echo "## NIST documentation site" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Documentation site" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z "$DOCS_SITE_URL" || -z "$DOCS_PUBLISH_BRANCH" ]]; then
+            echo "Documentation deployment skipped. Set both DOCS_SITE_URL and DOCS_PUBLISH_BRANCH to enable it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "Stable is $STABLE_STATUS. Development is $DEVELOPMENT_STATUS." >> "$GITHUB_STEP_SUMMARY"
           for status in "$STABLE_STATUS" "$DEVELOPMENT_STATUS"; do
             case "$status" in
@@ -116,4 +124,31 @@ jobs:
       - name: Report a generation failure
         if: ${{ failure() && steps.indexes.outcome != 'success' }}
         run: |
-          echo "GitHub Release and NIST publication were skipped because generation did not complete." >> "$GITHUB_STEP_SUMMARY"
+          echo "GitHub Release and documentation site publication were skipped because generation did not complete." >> "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: publish
+    if: ${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: workflow-failure-report
+      cancel-in-progress: false
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Report the scheduled consistency check outcome
+        uses: ./.github/actions/report-workflow-failure
+        with:
+          outcome: ${{ needs.publish.result == 'failure' && 'failure' || 'success' }}
+          category: release-index-consistency
+          title: Release index consistency check is failing
+          assignees: ${{ vars.MAINTENANCE_OWNERS }}
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          token: ${{ github.token }}

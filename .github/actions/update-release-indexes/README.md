@@ -4,7 +4,7 @@ Generate the stable and development release indexes from signed Dioptra service 
 
 ## Usage
 
-Run the action after checking out the trusted Dioptra source. This example generates both files under `release-indexes/` in the runner workspace.
+Run the action after checking out the trusted Dioptra source. This example generates both files under `release-indexes/` in the runner workspace. Set `DIOPTRA_PUBLIC_KEY` to the trusted public key in PEM format. Set `DOCS_SITE_URL` when you want to compare the generated files with a documentation site.
 
 ```yaml
 - name: Generate release indexes
@@ -12,22 +12,26 @@ Run the action after checking out the trusted Dioptra source. This example gener
   uses: ./.github/actions/update-release-indexes
   with:
     output-dir: release-indexes
-    public-key: keys/dioptra.pub
+    public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+    site-url: ${{ vars.DOCS_SITE_URL }}
 ```
 
 | Input | Required | Meaning |
 | --- | --- | --- |
 | `output-dir` | Yes | Directory for `stable.json` and `development.json`. A relative path starts at the working directory. Use a separate directory for each concurrent invocation. |
-| `public-key` | Yes | Readable public key trusted to verify the service images. A relative path starts at the working directory. |
+| `owner` | No | GitHub login of the account that owns the GHCR repositories. Defaults to `github.repository_owner`. |
+| `repository` | No | GitHub repository in `OWNER/NAME` form. The action reads from its `release-indexes` release and uses the repository URL as the index source. Defaults to `github.repository`. |
+| `site-url` | No | HTTPS base URL of the documentation site. The action reads `<site-url>/release-indexes`. Supply the base URL without a query or fragment. When empty, the action skips that comparison. |
+| `public-key` | Yes | PEM content of the public key trusted to verify the service images. |
 | `dry-run` | No | Set to `true` to perform discovery, verification and comparison and report the intended paths without writing either index. Defaults to `false`. |
 | `full-rebuild` | No | Set to `true` to verify every numbered build and reconstruct records from the registry. Defaults to `false`. |
 
 ## Requirements
 
 - A trusted checkout containing this action and the [registry CLI](../../scripts/docs/registry-reference.md).
-- Anonymous HTTPS access to GHCR, Sigstore, the NIST documentation site, GitHub Release downloads and their redirect destinations.
+- Anonymous HTTPS access to GHCR, Sigstore, GitHub Release downloads and their redirect destinations. If you set `site-url`, the action also needs access to that site.
 - A writable Cosign trust cache and, for generation, a writable output directory.
-- For local use, uv 0.13.12 or later, Python 3.11 or later and Cosign 3.1.6 or later on `PATH`. The action sets up uv, Python and Cosign. The scripts declare HTTPX 0.28 or later and Pydantic 2.0 or later through inline metadata.
+- For local use, uv 0.13.12 or later, Python 3.11 or later and Cosign 2.6.6 or later on `PATH`. The action sets up uv and Python and installs Cosign through the [shared setup action](../setup-cosign/README.md). The scripts declare HTTPX 0.28 or later and Pydantic 2.0 or later through inline metadata.
 
 ## Outputs
 
@@ -37,12 +41,12 @@ The usage example gives the action step the ID `indexes`. A later workflow step 
 | --- | --- |
 | `stable-file` | Absolute path to the generated `stable.json`. |
 | `development-file` | Absolute path to the generated `development.json`. |
-| `nist-status` | JSON string comparing each channel's file on the NIST documentation site with the generated index. |
-| `github-status` | JSON string comparing each channel's GitHub Release asset with the generated index. |
+| `site-status` | JSON string comparing each channel's file on the documentation site with the generated index. Empty when `site-url` is empty. |
+| `release-status` | JSON string comparing each channel's GitHub Release asset with the generated index. |
 
 In a dry run, the two path outputs give the intended file locations.
 
-For example, `nist-status` contains the following JSON when the NIST stable index lacks build `1.2.4-build2` and its development index is current.
+For example, `site-status` contains the following JSON when the documentation site's stable index lacks build `1.2.4-build2` and its development index is current.
 
 ```json
 {
@@ -51,7 +55,7 @@ For example, `nist-status` contains the following JSON when the NIST stable inde
 }
 ```
 
-For each channel, `missing_builds` lists build tags present in the generated index and absent from that host. To read the stable channel's status in a workflow expression, use `${{ fromJSON(steps.indexes.outputs.nist-status).stable.status }}`.
+For each channel, `missing_builds` lists build tags present in the generated index and absent from that host. When `site-url` is set, read the site's stable channel status with `${{ fromJSON(steps.indexes.outputs.site-status).stable.status }}`.
 
 | Status | Meaning |
 | --- | --- |
@@ -100,7 +104,7 @@ This example shows how a completed historical build would appear after its numbe
 | --- | --- |
 | `format_version` | Integer identifying the file format. This reference describes version 1. |
 | `channel` | Release channel, either `stable` or `development`. |
-| `source` | URL of the source repository for the recorded revisions. |
+| `source` | GitHub URL derived from `repository`. Published indexes must match this URL for their build records to be reused. |
 | `versions` | One entry per package version with completed builds, newest version first. An empty channel has `"versions": []`. |
 | `version` | Package version in registry tag spelling, `X.Y.Z` for stable releases and `X.Y.ZdevN` for development snapshots. |
 | `maintained` | True only for the highest stable version. Development snapshots receive no maintenance builds. |
@@ -125,11 +129,12 @@ Preview generation from the Dioptra repository root. The script supplied with `-
 
 ```bash
 uv run --script .github/actions/update-release-indexes/update.py \
-  --registry-script .github/scripts/registry.py \
+  --registry-script .github/scripts/registry.py --owner usnistgov \
+  --repository usnistgov/dioptra --site-url https://pages.nist.gov/dioptra \
   --output-dir release-indexes --public-key keys/dioptra.pub --dry-run
 ```
 
-This example shows standard output for a checkout at `/work/dioptra` when only the NIST stable index needs updating.
+This example shows standard output for a checkout at `/work/dioptra` when only the documentation site's stable index needs updating.
 
 ```json
 {
@@ -138,11 +143,11 @@ This example shows standard output for a checkout at `/work/dioptra` when only t
     "development": "/work/dioptra/release-indexes/development.json"
   },
   "hosts": {
-    "nist": {
+    "site": {
       "stable": {"status": "outdated", "missing_builds": ["1.2.4-build2"]},
       "development": {"status": "current", "missing_builds": []}
     },
-    "github": {
+    "release": {
       "stable": {"status": "current", "missing_builds": []},
       "development": {"status": "current", "missing_builds": []}
     }

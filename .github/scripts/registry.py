@@ -301,7 +301,13 @@ def write_tag(repository: Repository, digest: str, tag: str) -> None:
 
 
 def tag_image(
-    repository: Repository, digest: str, tag: str, dry_run: bool, public_key: Path
+    repository: Repository,
+    digest: str,
+    tag: str,
+    dry_run: bool,
+    public_key: Path,
+    *,
+    keep_existing: bool = False,
 ) -> dict[str, Any]:
     """Apply or preview a tag and check that it identifies the signed index.
 
@@ -315,11 +321,13 @@ def tag_image(
         tag: Destination tag. A numbered build tag may only identify one digest.
         dry_run: Whether to preview a change without writing the tag.
         public_key: Path to the trusted Dioptra public key.
+        keep_existing: Preserve an existing non-numbered tag on a different digest.
 
     Returns:
         The repository name, tag, digest and action. The action is ``tagged``
         after a verified write, ``unchanged`` for an existing match, or
-        ``would_tag`` for a proposed write.
+        ``would_tag`` for a proposed write. An existing conflicting non-numbered
+        tag preserved by ``keep_existing`` reports ``kept`` and its ``existing_digest``.
 
     Raises:
         SignatureError: Verification fails for the source or destination.
@@ -332,12 +340,15 @@ def tag_image(
     repository.index(digest)
     verify(repository, digest, digest, public_key)
     previous = repository.existing_digest(tag)
+    result = {"service_image": repository.image, "tag": tag, "digest": digest}
     if previous == digest:
         action = "unchanged"
     elif previous is not None and BUILD_TAG.fullmatch(tag):
         raise RegistryError(
             f"Numbered tag {repository.image}:{tag} already identifies {previous}"
         )
+    elif previous is not None and keep_existing:
+        return {**result, "action": "kept", "existing_digest": previous}
     elif dry_run:
         action = "would_tag"
     else:
@@ -351,12 +362,27 @@ def tag_image(
                 f"{repository.image}:{tag} resolves to {actual}, expected {digest}"
             )
         verify(repository, tag, digest, public_key)
-    return {
-        "service_image": repository.image,
-        "tag": tag,
-        "digest": digest,
-        "action": action,
-    }
+    return {**result, "action": action}
+
+
+def owner_login(value: str) -> str:
+    """Validate the GitHub login that owns the image repositories.
+
+    Args:
+        value: Owner supplied on the command line.
+
+    Returns:
+        The login in lowercase for use in GHCR repository names.
+
+    Raises:
+        argparse.ArgumentTypeError: The value is not a supported GitHub login.
+    """
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", value) is None:
+        raise argparse.ArgumentTypeError(
+            "expected a GitHub login with 1 to 39 ASCII letters, digits or hyphens,"
+            " beginning with a letter or digit"
+        )
+    return value.lower()
 
 
 def arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -373,9 +399,16 @@ def arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         SystemExit: Help was requested or an argument is missing or invalid.
     """
     parser = argparse.ArgumentParser(description=__doc__)
+    common_options = argparse.ArgumentParser(add_help=False)
+    common_options.add_argument(
+        "--owner",
+        type=owner_login,
+        required=True,
+        help="GitHub owner of the image repositories",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser(
-        "list-tags", help="list numbered tags on each service"
+        "list-tags", parents=[common_options], help="list numbered tags on each service"
     )
     listing.add_argument("--version", help="limit results to this package version")
     signing_options = argparse.ArgumentParser(add_help=False)
@@ -388,7 +421,7 @@ def arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     classification = commands.add_parser(
         "classify",
-        parents=[signing_options],
+        parents=[common_options, signing_options],
         help="check numbered builds of one version",
     )
     classification.add_argument("version")
@@ -396,25 +429,34 @@ def arguments(argv: Sequence[str] | None) -> argparse.Namespace:
         "--build", type=int, help="verify only this build number"
     )
     resolve = commands.add_parser(
-        "resolve", help="resolve an image index to its digest"
+        "resolve", parents=[common_options], help="resolve an image index to its digest"
     )
-    labels = commands.add_parser("labels", help="read release labels for each platform")
+    labels = commands.add_parser(
+        "labels", parents=[common_options], help="read release labels for each platform"
+    )
     verification = commands.add_parser(
         "verify",
-        parents=[signing_options],
+        parents=[common_options, signing_options],
         help="verify the signature on a tag or digest",
     )
     for subcommand in (resolve, labels, verification):
         subcommand.add_argument("service", choices=SERVICES)
         subcommand.add_argument("reference", help="image tag or sha256 digest")
     tagging = commands.add_parser(
-        "tag", parents=[signing_options], help="apply a tag to a signed index digest"
+        "tag",
+        parents=[common_options, signing_options],
+        help="apply a tag to a signed index digest",
     )
     tagging.add_argument("service", choices=SERVICES)
     tagging.add_argument("digest", help="source index digest")
     tagging.add_argument("tag", help="destination tag in the same repository")
     tagging.add_argument(
         "--dry-run", action="store_true", help="check the source and preview the write"
+    )
+    tagging.add_argument(
+        "--keep-existing",
+        action="store_true",
+        help="keep an existing non-numbered tag on a different digest",
     )
     args = parser.parse_args(argv)
     if getattr(args, "version", None) is not None and not re.fullmatch(
@@ -476,7 +518,9 @@ def run(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
         subprocess.TimeoutExpired: An external command exceeds its timeout.
         KeyError: A required field is missing from the image data.
     """
-    repositories = {service: Repository(client, service) for service in SERVICES}
+    repositories = {
+        service: Repository(client, args.owner, service) for service in SERVICES
+    }
     if args.command == "list-tags":
         return list_tags(repositories, args.version)
     if args.command == "classify":
@@ -484,7 +528,12 @@ def run(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
     repository = repositories[args.service]
     if args.command == "tag":
         return tag_image(
-            repository, args.digest, args.tag, args.dry_run, args.public_key
+            repository,
+            args.digest,
+            args.tag,
+            args.dry_run,
+            args.public_key,
+            keep_existing=args.keep_existing,
         )
     if args.command == "labels":
         return repository.labels(args.reference)

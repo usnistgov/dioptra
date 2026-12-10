@@ -168,7 +168,7 @@ Open a pull request from `release-<version>` into `main` titled `Release Dioptra
 
 ## Step 6: Wait for the Checks
 
-Wait for all release branch and pull request checks to pass (`Tox tests`, `Sphinx documentation`, `Docker images`, `Frontend Playwright e2e`, and `Frontend checks`). See [Release review and adoption](release-workflow-reference.md#release-review-and-main-adoption) for details.
+Wait for all release branch and pull request checks to pass (`Tox tests`, `Sphinx documentation`, `Branch and pull request images`, `Frontend Playwright e2e`, and `Frontend checks`). See [Release review and adoption](release-workflow-reference.md#release-review-and-main-adoption) for details.
 
 <a id="step-7-update-main"></a>
 
@@ -195,7 +195,7 @@ git push --force-with-lease origin "$PR_BRANCH:$RELEASE_BRANCH"
 
 ## Step 8: Publish the Stable Release
 
-Verify that GitHub marks the release pull request as **Merged** and wait for the push checks on `main` to pass. Then follow [How to Create a Release](how-to-create-a-release.md) to tag `main`, monitor the publishing workflows, and verify the published package and container images.
+Pushing `main` in Step 7 started the release run, which you can follow with [How to Create a Release](how-to-create-a-release.md).
 
 <a id="after-merging"></a>
 

@@ -37,7 +37,8 @@ SERVICES = {
     "pytorch-gpu",
     "tensorflow2-gpu",
 }
-IMAGE = "ghcr.io/usnistgov/dioptra/restapi"
+OWNER = "Example-Owner"
+IMAGE = "ghcr.io/example-owner/dioptra/restapi"
 INDEX_TYPE = "application/vnd.oci.image.index.v1+json"
 MANIFEST_TYPE = "application/vnd.oci.image.manifest.v1+json"
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -112,13 +113,13 @@ def invoke(
                 assert "authorization" not in request.headers
                 scope = request.url.params["scope"]
                 assert scope.startswith(
-                    "repository:usnistgov/dioptra/"
+                    "repository:example-owner/dioptra/"
                 ) and scope.endswith(":pull")
                 return httpx.Response(200, json={"token": scope})
             service = request.url.path.split("/")[4]
             assert (
                 request.headers["authorization"]
-                == f"Bearer repository:usnistgov/dioptra/{service}:pull"
+                == f"Bearer repository:example-owner/dioptra/{service}:pull"
             )
             return handler(request)
 
@@ -135,14 +136,14 @@ def invoke(
 
         monkeypatch.setattr(httpx, "Client", client)
         monkeypatch.setattr(subprocess, "run", command)
-        status = registry_cli.main(args)
+        status = registry_cli.main([*args, "--owner", OWNER])
         streams = capsys.readouterr()
         if status == 0:
             assert not streams.err
             return status, json.loads(streams.out)
         assert not streams.out
         assert "private tool diagnostic" not in streams.err
-        assert "repository:usnistgov" not in streams.err
+        assert "repository:example-owner" not in streams.err
         return status, json.loads(streams.err)
 
     return call
@@ -216,7 +217,7 @@ def test_paginated_tag_inventory(
         [version] if version else ["1.2.4", "1.3.0dev0"]
     )
     assert report["repositories"] == {
-        service: f"ghcr.io/usnistgov/dioptra/{service}" for service in SERVICES
+        service: f"ghcr.io/example-owner/dioptra/{service}" for service in SERVICES
     }
 
 
@@ -278,7 +279,7 @@ def test_classify_complete_and_partial_builds(
         assert tag == "1.2.4-build2"
         assert (
             argv[argv.index("--registry-token") + 1]
-            == f"repository:usnistgov/dioptra/{service}:pull"
+            == f"repository:example-owner/dioptra/{service}:pull"
         )
         verified.add(service)
         if service == failed_service:
@@ -388,7 +389,7 @@ def test_labels_from_platform_configs(invoke: Invoke) -> None:
     documents["manifests/" + digest(content)] = content
 
     def document(request: httpx.Request) -> httpx.Response:
-        path = request.url.path.removeprefix("/v2/usnistgov/dioptra/restapi/")
+        path = request.url.path.removeprefix("/v2/example-owner/dioptra/restapi/")
         return httpx.Response(200, content=documents[path])
 
     status, report = invoke(["labels", "restapi", digest(content)], document)
@@ -537,6 +538,58 @@ def test_existing_tag_on_other_digest(
         assert destination.content == previous
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    ("tag", "existing", "expected"),
+    [
+        ("e" * 40, "other", "kept"),
+        ("e" * 40, "same", "unchanged"),
+        ("1.2.4-build1", "other", "error"),
+    ],
+)
+def test_keep_existing_tag(
+    public_key: Path,
+    invoke: Invoke,
+    dry_run: bool,
+    tag: str,
+    existing: str,
+    expected: str,
+) -> None:
+    """Verify an existing destination's disposition without writing it.
+
+    Args:
+        public_key: Caller-selected verification key.
+        invoke: Registry CLI with isolated network and subprocess calls.
+        dry_run: Whether this operation is a preview.
+        tag: Existing commit SHA or immutable numbered build tag.
+        existing: Whether the existing destination matches the source digest.
+        expected: Tag action or a numbered-tag conflict error.
+    """
+    destination = TagDestination(public_key, tag)
+    previous = destination.source if existing == "same" else index("old")
+    destination.content = previous
+    options = ["--keep-existing"]
+    if dry_run:
+        options.append("--dry-run")
+
+    status, report = invoke(
+        [*destination.args, *options], destination.response, destination.command
+    )
+    assert destination.writes == 0
+    assert destination.content == previous
+    assert destination.verified[0] == f"{IMAGE}@{destination.digest}"
+    if expected == "error":
+        assert status == 1
+        assert "Numbered tag" in report["error"] and digest(previous) in report["error"]
+    else:
+        assert status == 0 and report["action"] == expected
+        assert report["digest"] == destination.digest
+        if expected == "kept":
+            assert report["existing_digest"] == digest(previous)
+        else:
+            assert destination.verified[-1] == f"{IMAGE}:{tag}"
+
+
 @pytest.mark.parametrize("problem", ["changed", "unverifiable", "disappeared"])
 def test_tag_requires_verified_destination(
     public_key: Path, invoke: Invoke, problem: str
@@ -609,7 +662,7 @@ def test_labels_reject_invalid_evidence(invoke: Invoke, problem: str) -> None:
     }
 
     def document(request: httpx.Request) -> httpx.Response:
-        path = request.url.path.removeprefix("/v2/usnistgov/dioptra/restapi/")
+        path = request.url.path.removeprefix("/v2/example-owner/dioptra/restapi/")
         return httpx.Response(200, content=documents[path])
 
     status, report = invoke(["labels", "restapi", "release"], document)
@@ -677,7 +730,10 @@ def test_missing_tool_fails_before_registry_access(
         pytest.fail("Registry access began before checking the executable requirements")
 
     monkeypatch.setattr(httpx, "Client", unexpected_client)
-    assert registry_cli.main([*command, "--public-key", str(public_key)]) == 1
+    assert (
+        registry_cli.main([*command, "--owner", OWNER, "--public-key", str(public_key)])
+        == 1
+    )
     output = capsys.readouterr()
     assert not output.out
     diagnostic = json.loads(output.err)["error"]
@@ -699,9 +755,31 @@ def test_signing_commands_require_a_public_key(
 ) -> None:
     """Signature verification requires the caller to choose a trusted key explicitly."""
     with pytest.raises(SystemExit) as result:
-        registry_cli.main(command)
+        registry_cli.main([*command, "--owner", OWNER])
     assert result.value.code == 2
     assert "--public-key" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("owner", [None, "", "-owner", "fork_owner", "ñ", "x" * 40])
+def test_required_owner_validation(
+    owner: str | None, registry_cli: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reject a missing or invalid owner before attempting to read any tags.
+
+    Args:
+        owner: Invalid login or None to omit the option.
+        registry_cli: Loaded registry command.
+        capsys: Fixture for argparse diagnostics.
+    """
+    args = ["list-tags"]
+    if owner is not None:
+        args.append(f"--owner={owner}")
+    with pytest.raises(SystemExit) as result:
+        registry_cli.main(args)
+    assert result.value.code == 2
+    error = capsys.readouterr().err
+    assert "--owner" in error
+    assert ("required" if owner is None else "expected a GitHub login") in error
 
 
 def test_key_path_must_identify_a_file(

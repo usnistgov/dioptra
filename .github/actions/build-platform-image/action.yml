@@ -1,0 +1,138 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+name: Build platform image
+description: Build and push one Dioptra service image by digest for one platform.
+
+inputs:
+  service:
+    description: Service named in docker/Dockerfile.<service>.
+    required: true
+  platform:
+    description: Target platform in OS/architecture form.
+    required: true
+  ref:
+    description: Commit or tag of the source tree.
+    required: true
+  overlay-ref:
+    description: Commit supplying the docker directory and uv.lock.
+    default: ""
+  version-label:
+    description: Value of the OCI image version label.
+    required: true
+  created:
+    description: Creation time for the OCI image label as a UTC timestamp.
+    required: true
+  documentation-url:
+    description: Documentation site URL for the OCI image label.
+    default: ""
+  owner:
+    description: GitHub owner of the image repository in GHCR.
+    default: ${{ github.repository_owner }}
+  repository:
+    description: GitHub repository in OWNER/NAME form for the source and URL labels.
+    default: ${{ github.repository }}
+
+outputs:
+  digest:
+    description: The published platform image digest.
+    value: ${{ steps.build.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/remove-extra-software
+
+    - name: Check out image source
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.ref }}
+        path: image-source
+        persist-credentials: false
+        fetch-depth: ${{ inputs.overlay-ref == '' && '1' || '0' }}
+
+    - name: Prepare image source
+      id: source
+      shell: bash
+      working-directory: image-source
+      env:
+        OVERLAY_REF: ${{ inputs.overlay-ref }}
+        OWNER: ${{ inputs.owner }}
+        SERVICE: ${{ inputs.service }}
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        if ! command -v git >/dev/null; then
+          echo "::error::Git is required to prepare the image source."
+          exit 1
+        fi
+        if [[ -n "$OVERLAY_REF" ]]; then
+          git restore --source="$OVERLAY_REF" --worktree -- docker uv.lock
+        fi
+        revision=$(git rev-parse HEAD)
+        {
+          printf 'revision=%s\n' "$revision"
+          printf 'image=ghcr.io/%s/dioptra/%s\n' "${OWNER,,}" "$SERVICE"
+          printf 'platform=%s\n' "${PLATFORM//\//-}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v4
+
+    - name: Build and push by digest
+      id: build
+      uses: docker/build-push-action@v7
+      with:
+        context: image-source
+        file: image-source/docker/Dockerfile.${{ inputs.service }}
+        target: final
+        platforms: ${{ inputs.platform }}
+        pull: true
+        outputs: type=image,name=${{ steps.source.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+        labels: |
+          org.opencontainers.image.title=${{ inputs.service }}
+          org.opencontainers.image.description=Provides the ${{ inputs.service }} service.
+          org.opencontainers.image.authors=NCCoE Super Intelligence Team <dioptra@nist.gov>, Harold Booth <harold.booth@nist.gov>, James Glasbrenner <jglasbrenner@mitre.org>, Keith Manville <kmanville@mitre.org>, Julian Sexton <jtsexton@mitre.org>, Michael Andy Chisholm, Henry Choy <hchoy@mitre.org>, Andrew Hand, Bronwyn Hodges <bhodges@mitre.org>, Paul Scemama, Dmitry Cousin <dmitry.cousin@nist.gov>, Eric Trapnell <eric.trapnell@nist.gov>, Mark Trapnell <mark.trapnell@nist.gov>, Colton Lapp <colton.lapp@nist.gov>, Howard Huang <hhuang@mitre.org>, Paul Rowe <prowe@mitre.org>, Alexander Byrne, Luke Barner, Cory Miniter
+          org.opencontainers.image.vendor=National Institute of Standards and Technology
+          org.opencontainers.image.url=${{ github.server_url }}/${{ inputs.repository }}
+          org.opencontainers.image.source=${{ github.server_url }}/${{ inputs.repository }}
+          ${{ inputs.documentation-url != '' && format('org.opencontainers.image.documentation={0}', inputs.documentation-url) || '' }}
+          org.opencontainers.image.licenses=NIST-PD OR CC-BY-4.0
+          org.opencontainers.image.version=${{ inputs.version-label }}
+          org.opencontainers.image.created=${{ inputs.created }}
+          org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
+
+    - name: Export platform digest
+      shell: bash
+      env:
+        DIGEST: ${{ steps.build.outputs.digest }}
+        PLATFORM: ${{ steps.source.outputs.platform }}
+      run: |
+        if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error::Expected a SHA-256 platform image digest from Buildx."
+          exit 1
+        fi
+        directory="$RUNNER_TEMP/platform-digest"
+        mkdir -p "$directory"
+        printf '%s\n' "$DIGEST" > "$directory/$PLATFORM"
+
+    - name: Upload platform digest
+      uses: actions/upload-artifact@v7
+      with:
+        name: platform-digest-${{ inputs.service }}-${{ steps.source.outputs.platform }}
+        path: ${{ runner.temp }}/platform-digest/${{ steps.source.outputs.platform }}
+        retention-days: 1
+        overwrite: true
+        if-no-files-found: error

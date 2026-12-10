@@ -1,0 +1,53 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+name: Set up crane
+description: Install the latest supported patch release of crane on PATH.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: "1.27.x"
+        check-latest: true
+        cache: false
+
+    - name: Install crane
+      shell: bash
+      run: |
+        if ! command -v go >/dev/null 2>&1; then
+          echo "::error::Go is required to install crane. Ensure the Go setup step adds go to PATH."
+          exit 1
+        fi
+
+        crane_module=github.com/google/go-containerregistry
+        crane_series=v0.20
+        minimum_patch=7
+        crane_release=$(go list -m -f '{{.Version}}' "$crane_module@$crane_series")
+        patch=${crane_release##*.}
+        if [[ "${crane_release%.*}" != "$crane_series" || ! "$patch" =~ ^(0|[1-9][0-9]*)$ ]] ||
+          (( patch < minimum_patch )); then
+          printf '::error::Expected crane %s.%s or a later patch in that series, got %s.\n' \
+            "$crane_series" "$minimum_patch" "$crane_release"
+          exit 1
+        fi
+
+        install_dir="$RUNNER_TEMP/crane-bin"
+        GOBIN="$install_dir" go install "$crane_module/cmd/crane@$crane_release"
+        "$install_dir/crane" version
+        printf '%s\n' "$install_dir" >> "$GITHUB_PATH"

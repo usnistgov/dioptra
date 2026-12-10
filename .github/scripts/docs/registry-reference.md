@@ -5,7 +5,7 @@ Use `registry.py` from a workflow or a local Dioptra checkout to discover number
 ## Syntax
 
 ```text
-uv run --script .github/scripts/registry.py COMMAND [ARGUMENTS]
+uv run --script .github/scripts/registry.py COMMAND --owner OWNER [ARGUMENTS]
 ```
 
 Run the examples from the Dioptra repository root. Uppercase words stand for caller-supplied values. Square brackets enclose optional arguments. With HTTPX installed, you can also run the script with Python.
@@ -14,7 +14,7 @@ Run the examples from the Dioptra repository root. Uppercase words stand for cal
 
 - Python 3.11 or later with HTTPX 0.28 or later.
 - HTTPS access to GHCR for anonymous pulls, including blob downloads.
-- For `verify`, `classify` and `tag`, Cosign 3.1.6 or later on `PATH`, a readable Dioptra public key, Sigstore network access and a writable Cosign trust cache.
+- For `verify`, `classify` and `tag`, Cosign 2.6.6 or later on `PATH`, a readable Dioptra public key, Sigstore network access and a writable Cosign trust cache.
 - For `tag` without `--dry-run`, crane 0.20.7 or later on `PATH` and Docker credentials with write access to the service repository in GHCR.
 
 ## Command Summary
@@ -32,7 +32,7 @@ Run the examples from the Dioptra repository root. Uppercase words stand for cal
 
 ### SERVICE
 
-Selects a repository under `ghcr.io/usnistgov/dioptra/`. The service names are `nginx`, `mlflow-tracking`, `restapi`, `pytorch-cpu`, `tensorflow2-cpu`, `pytorch-gpu` and `tensorflow2-gpu`.
+Selects a repository under `ghcr.io/<owner>/dioptra/`. The `--owner` option supplies the owner. The service names are `nginx`, `mlflow-tracking`, `restapi`, `pytorch-cpu`, `tensorflow2-cpu`, `pytorch-gpu` and `tensorflow2-gpu`.
 
 ### REFERENCE
 
@@ -43,6 +43,10 @@ Identifies an image index in the service repository by tag or by its full `sha25
 Identifies an exact package version. Stable versions use `X.Y.Z`, such as `1.2.4`. Development versions use `X.Y.ZdevN`, such as `1.3.0dev1`.
 
 ## Common Options
+
+### --owner OWNER
+
+Required for every subcommand. Supply the GitHub login of the account that owns the GHCR repositories. Use 1 to 39 ASCII letters, digits or hyphens, starting with a letter or digit. The command lowercases the login when it builds repository names.
 
 ### --public-key PATH
 
@@ -59,7 +63,7 @@ Lists numbered build tags across all seven services.
 ### Syntax
 
 ```text
-list-tags [--version VERSION]
+list-tags --owner OWNER [--version VERSION]
 ```
 
 ### Options
@@ -103,7 +107,7 @@ Resolves a reference to the digest of the complete OCI image index or Docker man
 ### Syntax
 
 ```text
-resolve SERVICE REFERENCE
+resolve SERVICE REFERENCE --owner OWNER
 ```
 
 ### Output and Exit Status
@@ -125,7 +129,7 @@ Reads the revision, creation time and package version from each platform image i
 ### Syntax
 
 ```text
-labels SERVICE REFERENCE
+labels SERVICE REFERENCE --owner OWNER
 ```
 
 ### Output and Exit Status
@@ -155,14 +159,14 @@ Verifies the image signature through the supplied reference. For a tag, the sign
 ### Syntax
 
 ```text
-verify SERVICE REFERENCE --public-key PATH
+verify SERVICE REFERENCE --owner OWNER --public-key PATH
 ```
 
 ### Examples
 
 ```bash
 uv run --script .github/scripts/registry.py verify restapi 1.2.4 \
-  --public-key keys/dioptra.pub
+  --owner usnistgov --public-key keys/dioptra.pub
 ```
 
 ### Output and Exit Status
@@ -184,7 +188,7 @@ Checks which numbered builds of a package version are complete. A complete build
 ### Syntax
 
 ```text
-classify VERSION --public-key PATH [--build NUMBER]
+classify VERSION --owner OWNER --public-key PATH [--build NUMBER]
 ```
 
 ### Options
@@ -197,7 +201,7 @@ Checks only the specified positive build number, including a number absent from 
 
 ```bash
 uv run --script .github/scripts/registry.py classify 1.2.4 --build 2 \
-  --public-key keys/dioptra.pub
+  --owner usnistgov --public-key keys/dioptra.pub
 ```
 
 ### Output and Exit Status
@@ -232,7 +236,7 @@ Applies a tag to an existing signed index in the same service repository. A numb
 ### Syntax
 
 ```text
-tag SERVICE DIGEST TAG --public-key PATH [--dry-run]
+tag SERVICE DIGEST TAG --owner OWNER --public-key PATH [--dry-run] [--keep-existing]
 ```
 
 ### Arguments
@@ -251,6 +255,10 @@ The destination tag name within the selected service repository.
 
 Checks the source signature and the existing destination using anonymous reads.
 
+#### --keep-existing
+
+Preserve a non-numbered destination tag that already points to a different digest. The command still verifies the source. An existing conflict reports `kept` with the destination's current digest. The command still rejects a conflicting numbered build tag.
+
 ### Examples
 
 This command previews a tag on the index published as `restapi:1.2.4`.
@@ -258,7 +266,16 @@ This command previews a tag on the index published as `restapi:1.2.4`.
 ```bash
 uv run --script .github/scripts/registry.py tag restapi \
   sha256:b921ea8e69022579277eb70c5491f3a5cd36c910d6daa79c1d37e6e973c48c2e \
-  1.2.4-build1 --public-key keys/dioptra.pub --dry-run
+  1.2.4-build1 --owner usnistgov --public-key keys/dioptra.pub --dry-run
+```
+
+This command previews an immutable commit SHA tag. If it already identifies another index, the command reports its existing digest.
+
+```bash
+uv run --script .github/scripts/registry.py tag restapi \
+  sha256:b921ea8e69022579277eb70c5491f3a5cd36c910d6daa79c1d37e6e973c48c2e \
+  93266a850ed1c7e17b140eedf6dfb2468ff2c02c --owner usnistgov \
+  --public-key keys/dioptra.pub --keep-existing --dry-run
 ```
 
 ### Output and Exit Status
@@ -277,6 +294,7 @@ uv run --script .github/scripts/registry.py tag restapi \
 | `would_tag` | The dry run found that the destination would be created or moved. |
 | `tagged` | The command wrote the tag, confirmed its digest, and verified the signature through the new name. |
 | `unchanged` | The destination already had the requested digest and its signature verified. |
+| `kept` | With `--keep-existing`, the destination pointed to a different digest. The `existing_digest` field gives that digest, while `digest` identifies the requested source. |
 
 A failure after a write can leave the tag present. Retry with the same digest. Workflows must serialize writers to the same tag because reading its current digest and writing the tag are separate registry operations.
 

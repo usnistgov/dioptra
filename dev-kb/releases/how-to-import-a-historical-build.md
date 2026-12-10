@@ -32,7 +32,7 @@ Set `RELEASE_VERSION` to the Git release tag you are importing. The following co
 RELEASE_VERSION=1.2.4
 for service in nginx mlflow-tracking restapi pytorch-cpu tensorflow2-cpu \
                pytorch-gpu tensorflow2-gpu; do
-    uv run --script .github/scripts/registry.py resolve "$service" "$RELEASE_VERSION" || break
+    uv run --script .github/scripts/registry.py resolve --owner usnistgov "$service" "$RELEASE_VERSION" || break
 done > "$RELEASE_VERSION-images.jsonl"
 ```
 
@@ -106,7 +106,7 @@ gh run view IMPORT_RUN_ID --repo usnistgov/dioptra --log | grep -F 'Verified com
 Inspect the numbered tags for build 1. For the tools needed to run this check locally, see the [registry command requirements](../../.github/scripts/docs/registry-reference.md#requirements).
 
 ```sh
-uv run --script .github/scripts/registry.py classify "$RELEASE_VERSION" \
+uv run --script .github/scripts/registry.py classify --owner usnistgov "$RELEASE_VERSION" \
     --build 1 --public-key keys/dioptra.pub
 ```
 

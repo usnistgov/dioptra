@@ -1,0 +1,85 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+name: Tag completed image build
+description: Assign a build number to signed Dioptra image indexes and update release aliases.
+inputs:
+  version:
+    description: Exact Dioptra package version in Git tag spelling.
+    required: true
+  digests:
+    description: JSON object mapping the seven services to their signed index digests.
+    required: true
+  started-at:
+    description: Workflow run start time as an ISO 8601 timestamp in UTC.
+    required: true
+  owner:
+    description: GitHub owner of the image repositories in GHCR.
+    required: false
+    default: ${{ github.repository_owner }}
+  public-key:
+    description: PEM content of the public key trusted to verify the image indexes.
+    required: true
+  dry-run:
+    description: Verify and preview the tags without writing to the registry.
+    required: false
+    default: "false"
+outputs:
+  result:
+    description: new, reused, or refused.
+    value: ${{ steps.complete.outputs.result }}
+  build-number:
+    description: The selected build number, or an empty string after a refusal.
+    value: ${{ steps.complete.outputs.build-number }}
+  new-build:
+    description: "true only when the result is new."
+    value: ${{ steps.complete.outputs.new-build }}
+runs:
+  using: composite
+  steps:
+    - name: Set up uv and Python
+      uses: astral-sh/setup-uv@v7
+      with:
+        python-version: "3.11"
+        enable-cache: "false"
+    - name: Install Cosign
+      uses: ./.github/actions/setup-cosign
+    - name: Install crane
+      if: ${{ inputs.dry-run == 'false' }}
+      uses: ./.github/actions/setup-crane
+    - name: Tag the completed build
+      id: complete
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        VERSION: ${{ inputs.version }}
+        DIGESTS: ${{ inputs.digests }}
+        STARTED_AT: ${{ inputs.started-at }}
+        OWNER: ${{ inputs.owner }}
+        PUBLIC_KEY: ${{ inputs.public-key }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        if [[ -z "$PUBLIC_KEY" ]]; then
+          echo "::error::The public-key input is required."
+          exit 1
+        fi
+        key_file=$(mktemp "$RUNNER_TEMP/dioptra-public-key.XXXXXX")
+        trap 'rm -f -- "$key_file"' EXIT
+        printf '%s' "$PUBLIC_KEY" > "$key_file"
+        uv run --no-project --script "$ACTION_PATH/complete.py" \
+          --registry-script "$GITHUB_WORKSPACE/.github/scripts/registry.py" \
+          --version "$VERSION" --digests "$DIGESTS" --started-at "$STARTED_AT" \
+          --owner "$OWNER" --public-key "$key_file" --dry-run "$DRY_RUN"
