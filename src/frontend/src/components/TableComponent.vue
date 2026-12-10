@@ -326,7 +326,7 @@
 
 <script setup>
 import { ref, watch, computed, onMounted, onBeforeUnmount, nextTick } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useLoginStore } from "@/stores/LoginStore";
 import { useQuasar } from "quasar";
 import ResourceBadgeList from "@/components/ResourceBadgeList.vue";
@@ -422,6 +422,7 @@ const finalColumns = computed(() => {
 
 const $q = useQuasar();
 const route = useRoute();
+const router = useRouter();
 const loginStore = useLoginStore();
 
 const darkMode = computed(() => {
@@ -477,8 +478,14 @@ function deleteResource(tableProps) {
   emit("delete");
 }
 
-watch(showDrafts, (newVal, oldVal) => {
-  if (newVal !== oldVal) selected.value = [];
+watch(showDrafts, (drafts) => {
+  selected.value = [];
+  if (!props.showToggleDraft) return;
+
+  void router.replace({
+    query: { ...route.query, tab: drafts ? "drafts" : undefined },
+    hash: route.hash,
+  });
 });
 
 watch(

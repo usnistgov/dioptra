@@ -2,12 +2,12 @@
   <div class="row items-center justify-between">
     <div class="row items-center">
       <PageTitle
-        :title="route.params.id === 'new' ? 'Create Queue' : copyAtEditStart?.name"
+        :title="getTitle('queues', copyAtEditStart?.name)"
         resourceType="queue"
         :deleted="queue.deleted"
       />
       <q-chip
-        v-if="route.params.id !== 'new'"
+        v-if="mode === 'editResource'"
         class="q-ml-md"
         :color="`${darkMode ? 'grey-9' : ''}`"
         label="View History"
@@ -24,11 +24,11 @@
     </div>
     <div>
       <q-btn
-        v-if="route.params.id !== 'new' && !queue.deleted"
+        v-if="mode === 'editResource' || mode === 'editDraft' || mode === 'editRevisionDraft'"
         :color="history ? 'red-3' : 'negative'"
         icon="sym_o_delete"
         label="Delete Queue"
-        :disable="history"
+        :disable="history || isConverting"
         @click="showDeleteDialog = true"
       />
     </div>
@@ -112,13 +112,21 @@
         :disable="!valuesChangedFromEditStart || history"
         @click="submitDraft()"
       />
+      <q-btn
+        v-if="mode === 'editDraft' || mode === 'editRevisionDraft'"
+        label="Convert to Resource"
+        color="secondary"
+        :disable="!queue.id || history"
+        :loading="isConverting"
+        @click="convertDraft()"
+      />
       <div class="float-right">
         <q-btn
           outline
           color="primary"
           label="Cancel"
           class="q-mr-lg cancel-btn"
-          :disable="history"
+          :disable="history || isConverting"
           @click="
             confirmLeave = true;
             store.initialPage ? router.push('/queues') : router.back();
@@ -127,7 +135,7 @@
         <q-btn
           color="primary"
           label="Submit"
-          :disable="!valuesChangedFromEditStart || history"
+          :disable="!valuesChangedFromEditStart || history || isConverting"
           @click="submit()"
         >
           <q-tooltip v-if="!valuesChangedFromEditStart"> No changes detected — nothing to save </q-tooltip>
@@ -144,7 +152,7 @@
     v-model="showDeleteDialog"
     type="Queue"
     :name="copyAtEditStart?.name"
-    @submit="deleteQueue()"
+    @submit="deleteItem('queues', copyAtEditStart?.name)"
   />
 </template>
 
@@ -153,14 +161,14 @@ import PageTitle from "@/components/PageTitle.vue";
 import { ref, computed, onMounted, inject, watch } from "vue";
 import { useLoginStore } from "@/stores/LoginStore.ts";
 import { useRoute, useRouter, onBeforeRouteLeave } from "vue-router";
-import * as api from "@/services/dataApi";
-import * as notify from "../notify";
+import { useFormUtils } from "@/services/formUtils";
 import ReturnToFormDialog from "@/dialogs/ReturnToFormDialog.vue";
 import DeleteDialog from "@/dialogs/DeleteDialog.vue";
 
 const store = useLoginStore();
 const route = useRoute();
 const router = useRouter();
+const { mode, getData, submitForm, createDraft, convertToResource, deleteItem, getTitle } = useFormUtils();
 const isMobile = inject("isMobile");
 const isMedium = inject("isMedium");
 const darkMode = inject("darkMode");
@@ -183,27 +191,21 @@ const valuesChangedFromEditStart = computed(() => {
 });
 
 onMounted(async () => {
-  if (route.query.snapshotId && !store.showRightDrawer) {
+  if (mode.value === "editResource" && route.query.snapshotId && !store.showRightDrawer) {
     store.showRightDrawer = true;
-  } else if (store.savedForms?.queue && route.params.id === "new") {
+  } else if (store.savedForms?.queues && route.params.id === "new") {
     copyAtEditStart.value = JSON.parse(JSON.stringify(queue.value));
     showReturnDialog.value = true;
-    queue.value = store.savedForms.queue;
-  } else if (route.params.id === "new") {
-    copyAtEditStart.value = JSON.parse(JSON.stringify(queue.value));
-  } else if (route.params.id !== "new") {
+    queue.value = store.savedForms.queues;
+  } else {
     await getQueue();
     copyAtEditStart.value = JSON.parse(JSON.stringify(queue.value));
   }
 });
 
 async function getQueue() {
-  try {
-    const res = await api.getItem("queues", route.params.id);
-    queue.value = res.data;
-  } catch (err) {
-    notify.error(err.response.data.message);
-  }
+  const data = await getData("queues");
+  if (data) queue.value = data;
 }
 
 function requiredRule(val) {
@@ -211,16 +213,13 @@ function requiredRule(val) {
 }
 
 const form = ref(null);
+const isConverting = ref(false);
 
 function submit() {
   form.value.validate().then((success) => {
     if (!success) return;
     confirmLeave.value = true;
-    if (route.params.id === "new") {
-      createQueue();
-    } else if (route.params.id !== "new") {
-      updateQueue();
-    }
+    submitForm("queues", queue.value);
   });
 }
 
@@ -228,49 +227,20 @@ function submitDraft() {
   form.value.validate().then((success) => {
     if (!success) return;
     confirmLeave.value = true;
-    if (route.params.id === "new") {
-      createDraft();
-    }
+    createDraft("queues", queue.value);
   });
 }
 
-async function createQueue() {
-  try {
-    const res = await api.addItem("queues", queue.value);
-    notify.success(`Successfully created '${res.data.name}'`);
-    store.savedForms.queue = null;
-    router.push("/queues");
-  } catch (err) {
-    notify.error(err.response.data.message);
-  }
-}
+async function convertDraft() {
+  if (isConverting.value) return;
+  isConverting.value = true;
 
-async function createDraft() {
   try {
-    const params = {
-      name: queue.value.name,
-      description: queue.value.description,
-      group: queue.value.group,
-    };
-    const res = await api.addDraft("queues", params);
-    notify.success(`Successfully created '${res.data.payload.name}'`);
-    store.savedForms.queue = null;
-    router.push("/queues");
-  } catch (err) {
-    notify.error(err.response.data.message);
-  }
-}
-
-async function updateQueue() {
-  try {
-    const res = await api.updateItem("queues", route.params.id, {
-      name: queue.value.name,
-      description: queue.value.description,
-    });
-    notify.success(`Successfully updated '${res.data.name}'`);
-    router.push("/queues");
-  } catch (err) {
-    notify.error(err.response.data.message);
+    const hasChanges = valuesChangedFromEditStart.value;
+    if (hasChanges && !(await form.value.validate())) return;
+    await convertToResource("queues", queue.value, hasChanges);
+  } finally {
+    isConverting.value = false;
   }
 }
 
@@ -283,10 +253,10 @@ onBeforeRouteLeave((to) => {
   if (confirmLeave.value) {
     return true;
   } else if (valuesChangedFromEditStart.value && route.params.id === "new") {
-    store.savedForms.queue = queue.value;
+    store.savedForms.queues = queue.value;
     return true;
   } else {
-    store.savedForms.queue = null;
+    store.savedForms.queues = null;
     return true;
   }
 });
@@ -298,7 +268,7 @@ function clearForm() {
     description: "",
   };
   form.value.reset();
-  store.savedForms.queue = null;
+  store.savedForms.queues = null;
 }
 
 const history = computed(() => {
@@ -318,16 +288,4 @@ watch(
 );
 
 const showDeleteDialog = ref(false);
-
-async function deleteQueue() {
-  try {
-    await api.deleteItem("queues", route.params.id);
-    notify.success(`Successfully deleted '${copyAtEditStart.value.name}'`);
-    store.savedForms.queue = null;
-    showDeleteDialog.value = false;
-    router.push("/queues");
-  } catch (err) {
-    notify.error(err.response.data.message);
-  }
-}
 </script>
