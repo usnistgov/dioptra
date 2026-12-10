@@ -24,7 +24,6 @@ from typing import Annotated, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SOURCE = "https://github.com/usnistgov/dioptra"
 Channel = Literal["stable", "development"]
 CHANNELS: tuple[Channel, ...] = ("stable", "development")
 Version = Annotated[str, Field(pattern=r"^[0-9]+\.[0-9]+\.[0-9]+(dev[0-9]+)?$")]
@@ -178,7 +177,7 @@ def _check_build(
 
 
 def read_index(
-    content: bytes, channel: Channel, repositories: dict[str, str]
+    content: bytes, channel: Channel, repositories: dict[str, str], source: str
 ) -> tuple[ReleaseIndex, Records]:
     """Read a published file and extract its immutable completed-build records.
 
@@ -186,17 +185,18 @@ def read_index(
         content: UTF-8 JSON retrieved from one host.
         channel: Channel requested from that host.
         repositories: Service names and repositories reported by the registry CLI.
+        source: Expected GitHub repository URL in the index.
 
     Returns:
         The document and a lookup by package version and numeric build number.
 
     Raises:
-        ValueError: The JSON, format, channel, package version, build identity,
+        ValueError: The JSON, format, channel, source, package version, build identity,
             timestamp or service references are invalid or duplicated.
     """
     raw = json.loads(content.decode("utf-8"), object_pairs_hook=_unique_fields)
     document = ReleaseIndex.model_validate(raw)
-    if document.channel != channel or document.source != SOURCE:
+    if document.channel != channel or document.source != source:
         raise ValueError(f"Unexpected channel or source in {channel}.json")
     records: Records = {}
     seen_versions: set[str] = set()
@@ -250,15 +250,24 @@ def merge_records(target: Records, incoming: Records) -> None:
 
 
 def _version_numbers(version: str) -> tuple[int, ...]:
+    """Convert a package version to numeric sort keys.
+
+    Args:
+        version: Package version in registry tag spelling.
+
+    Returns:
+        Major, minor and patch numbers, followed by the development number if present.
+    """
     return tuple(int(part) for part in version.replace("dev", ".").split("."))
 
 
-def make_index(channel: Channel, records: Records) -> ReleaseIndex:
+def make_index(channel: Channel, records: Records, source: str) -> ReleaseIndex:
     """Arrange a channel's completed builds and derive its maintenance history.
 
     Args:
         channel: Channel to select from the available records.
         records: All completed builds, including those known to either host.
+        source: GitHub repository URL to record in the index.
 
     Returns:
         A document ordered by descending numeric version, ascending numeric
@@ -286,5 +295,5 @@ def make_index(channel: Channel, records: Records) -> ReleaseIndex:
         if channel == "stable":
             successor = version
     return ReleaseIndex(
-        format_version=1, channel=channel, source=SOURCE, versions=versions
+        format_version=1, channel=channel, source=source, versions=versions
     )

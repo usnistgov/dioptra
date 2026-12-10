@@ -1,0 +1,220 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+
+name: Maintain stable service images
+
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  push:
+    branches:
+      - main
+    paths:
+      - uv.lock
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check maintenance eligibility and preview the build inputs.
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      decision: ${{ steps.eligibility.outputs.decision }}
+      tag: ${{ steps.eligibility.outputs.tag }}
+      version: ${{ steps.eligibility.outputs.version }}
+      overlay-ref: ${{ steps.main-source.outputs.commit }}
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Check out main with its release tags
+        id: main-source
+        uses: actions/checkout@v7
+        with:
+          # Use the triggering commit when the workflow ran on main.
+          ref: ${{ github.ref == 'refs/heads/main' && github.sha || 'refs/heads/main' }}
+          path: maintenance-source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv and Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+          enable-cache: false
+
+      - name: Check maintenance eligibility
+        id: eligibility
+        shell: bash
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          MAIN_COMMIT: ${{ steps.main-source.outputs.commit }}
+        run: |
+          command -v uv >/dev/null || { echo "::error::uv is required on PATH."; exit 1; }
+          command -v jq >/dev/null || { echo "::error::jq is required on PATH."; exit 1; }
+
+          status=0
+          report=$(uv run --no-project --script .github/scripts/release_version.py --repo maintenance-source maintenance) || status=$?
+          if (( status > 1 )); then
+            exit "$status"
+          fi
+
+          decision=$(jq -er '.decision' <<< "$report")
+          reason=$(jq -er '.reason' <<< "$report")
+          printf '## Maintenance eligibility\n\nDecision %s. %s\n' "$decision" "$reason" >> "$GITHUB_STEP_SUMMARY"
+          printf 'decision=%s\n' "$decision" >> "$GITHUB_OUTPUT"
+          case "$decision" in
+            skip) exit 0 ;;
+            fail) printf '::error::%s\n' "$reason"; exit 1 ;;
+            build) ;;
+            *) printf '::error::Unexpected maintenance decision %s\n' "$decision"; exit 1 ;;
+          esac
+
+          tag=$(jq -er '.tag' <<< "$report")
+          version=$(jq -er '.version' <<< "$report")
+          printf 'tag=%s\nversion=%s\n' "$tag" "$version" >> "$GITHUB_OUTPUT"
+          if [[ "$DRY_RUN" == true ]]; then
+            printf '\nDry run planned a build of tag %s at version %s with the overlay from %s.\n' \
+              "$tag" "$version" "$MAIN_COMMIT" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check the lockfile with the maintenance overlay
+        if: ${{ steps.eligibility.outputs.decision == 'build' }}
+        shell: bash
+        working-directory: maintenance-source
+        env:
+          RELEASE_TAG: ${{ steps.eligibility.outputs.tag }}
+          MAIN_COMMIT: ${{ steps.main-source.outputs.commit }}
+        run: |
+          git checkout --detach "refs/tags/$RELEASE_TAG"
+          git restore --source="$MAIN_COMMIT" --worktree -- docker uv.lock
+          uv lock --check
+
+  build:
+    needs: check
+    if: ${{ needs.check.outputs.decision == 'build' && !inputs.dry_run }}
+    uses: ./.github/workflows/reusable-build-images.yml
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    secrets: inherit
+    with:
+      ref: ${{ needs.check.outputs.tag }}
+      overlay-ref: ${{ needs.check.outputs.overlay-ref }}
+      version-label: ${{ needs.check.outputs.version }}
+      public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+      documentation-url: ${{ vars.DOCS_SITE_URL }}
+
+  complete:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: tag-completed-image-build
+      queue: max
+      cancel-in-progress: false
+    outputs:
+      new-build: ${{ steps.tag.outputs.new-build }}
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the completed build
+        id: tag
+        uses: ./.github/actions/tag-completed-image-build
+        with:
+          version: ${{ needs.check.outputs.version }}
+          digests: ${{ needs.build.outputs.digests }}
+          started-at: ${{ needs.build.outputs.created }}
+          public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+
+      - name: Summarize the completed build
+        shell: bash
+        env:
+          RESULT: ${{ steps.tag.outputs.result }}
+          BUILD_NUMBER: ${{ steps.tag.outputs.build-number }}
+        run: |
+          printf '## Image build completion\n\n| Result | Build number |\n| --- | --- |\n| %s | %s |\n' \
+            "$RESULT" "${BUILD_NUMBER:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: complete
+    if: ${{ needs.complete.outputs.new-build == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Request release index and documentation publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v gh >/dev/null || { echo "::error::GitHub CLI (gh) is required on PATH."; exit 1; }
+          gh workflow run publish-release-indexes.yml --repo "$GITHUB_REPOSITORY" --ref main
+          gh workflow run sphinx-docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  report:
+    needs: [check, build, complete, publish]
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run &&
+          (contains(needs.*.result, 'failure') || needs.complete.result == 'success') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: workflow-failure-report
+      cancel-in-progress: false
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Report the maintenance outcome
+        uses: ./.github/actions/report-workflow-failure
+        with:
+          outcome: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          category: maintenance
+          title: Container maintenance builds are failing
+          assignees: ${{ vars.MAINTENANCE_OWNERS }}
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          token: ${{ github.token }}

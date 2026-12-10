@@ -83,12 +83,16 @@ def release_revision(version: str) -> str:
     return result.stdout.strip()
 
 
-def run_registry(script: Path, *arguments: str) -> dict[str, Any]:
+def run_registry(
+    script: Path, owner: str, command: str, *arguments: str
+) -> dict[str, Any]:
     """Run the registry CLI and read its JSON report.
 
     Args:
         script: Registry script selected by the caller.
-        *arguments: Registry subcommand and its arguments.
+        owner: GitHub login that owns the image repositories.
+        command: Registry subcommand.
+        *arguments: Arguments to pass to the registry subcommand.
 
     Returns:
         The command's JSON object.
@@ -98,17 +102,27 @@ def run_registry(script: Path, *arguments: str) -> dict[str, Any]:
         OSError: The process cannot start.
     """
     result = subprocess.run(
-        ["uv", "run", "--no-project", "--script", str(script), *arguments],
+        [
+            "uv",
+            "run",
+            "--no-project",
+            "--script",
+            str(script),
+            command,
+            "--owner",
+            owner,
+            *arguments,
+        ],
         capture_output=True,
         text=True,
     )
     if result.returncode:
         raise ValueError(
-            f"registry {' '.join(arguments)} failed: {result.stderr.strip()}"
+            f"registry {command} {' '.join(arguments)} failed: {result.stderr.strip()}"
         )
     report = json.loads(result.stdout)
     if not isinstance(report, dict):
-        raise ValueError(f"Expected a JSON object from registry {arguments[0]}")
+        raise ValueError(f"Expected a JSON object from registry {command}")
     return report
 
 
@@ -288,6 +302,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         help="trusted Dioptra verification key",
     )
+    parser.add_argument(
+        "--owner", required=True, help="GitHub owner of the image repositories"
+    )
     parser.add_argument("--version", required=True, help="exact package version")
     parser.add_argument(
         "--digests",
@@ -321,7 +338,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError(f"Expected a readable file at {path}")
         revision = release_revision(args.version)
         print(f"Git tag {args.version} identifies commit {revision}")
-        registry = partial(run_registry, args.registry_script)
+        registry = partial(run_registry, args.registry_script, args.owner)
         import_build(
             registry, args.version, digests, revision, str(args.public_key), args.apply
         )

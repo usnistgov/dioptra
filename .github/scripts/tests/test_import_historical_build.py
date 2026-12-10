@@ -125,14 +125,50 @@ def registry(tmp_path: Path) -> Registry:
 
 
 @pytest.mark.parametrize("apply", [False, True])
-def test_verify_before_writing(importer, registry, apply, capsys):
+def test_verify_before_writing(importer, registry, apply, capsys, monkeypatch):
     """Verify every source before writing any numbered tag.
 
     Preview and apply use identical source evidence. Each exact version and
     each immutable digest must verify with the caller's key, even on a preview.
     """
-    importer.import_build(
-        registry.command, VERSION, registry.digests, REVISION, str(registry.key), apply
+
+    def run(argv, **kwargs):
+        """Check the owner and return the simulated registry response.
+
+        Args:
+            argv: Command line used to invoke the registry script.
+            **kwargs: Subprocess options supplied by the importer.
+
+        Returns:
+            Successful subprocess result with registry JSON on standard output.
+        """
+        command, flag, owner, *args = argv[5:]
+        assert (flag, owner) == ("--owner", "example-owner")
+        return subprocess.CompletedProcess(
+            argv, 0, json.dumps(registry.command(command, *args)), ""
+        )
+
+    monkeypatch.setattr(importer, "release_revision", lambda version: REVISION)
+    monkeypatch.setattr(importer.shutil, "which", lambda name: f"/tools/{name}")
+    monkeypatch.setattr(importer.subprocess, "run", run)
+    options = ["--apply"] if apply else []
+    assert (
+        importer.main(
+            [
+                "--registry-script",
+                str(SCRIPTS / "registry.py"),
+                "--owner",
+                "example-owner",
+                "--public-key",
+                str(registry.key),
+                "--version",
+                VERSION,
+                "--digests",
+                json.dumps(registry.digests),
+                *options,
+            ]
+        )
+        == 0
     )
     first_write = next(
         (i for i, args in enumerate(registry.calls) if args[0] == "tag"),
@@ -356,6 +392,8 @@ def test_invalid_input_fails_locally(importer, registry, digests, monkeypatch, c
         [
             "--registry-script",
             str(SCRIPTS / "registry.py"),
+            "--owner",
+            "example-owner",
             "--public-key",
             str(registry.key),
             "--version",
@@ -410,11 +448,25 @@ def test_dispatch_uses_selected_mode(tmp_path, dry_run):
         if step.get("name") == "Verify and import historical build"
     )
     executable = tmp_path / "uv"
-    executable.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+    executable.write_text(
+        "#!/bin/bash\n"
+        "printf '%s\\n' \"$@\"\n"
+        "while [[ $# -gt 0 ]]; do\n"
+        '  if [[ $1 == --public-key ]]; then cp "$2" "$CAPTURED_KEY"; exit; fi\n'
+        "  shift\n"
+        "done\n"
+        "exit 1\n"
+    )
     executable.chmod(0o755)
     evidence = json.dumps({"nginx": OTHER_DIGEST}, indent=None)
+    public_key = "-----BEGIN PUBLIC KEY-----\nexample\n-----END PUBLIC KEY-----"
+    captured_key = tmp_path / "captured key"
     env = {
         **os.environ,
+        "RUNNER_TEMP": str(tmp_path),
+        "OWNER": "example-owner",
+        "DIOPTRA_PUBLIC_KEY": public_key,
+        "CAPTURED_KEY": str(captured_key),
         "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
         "VERSION": VERSION,
         "DIGESTS": evidence,
@@ -429,6 +481,10 @@ def test_dispatch_uses_selected_mode(tmp_path, dry_run):
     )
     args = result.stdout.splitlines()
     assert args[args.index("--digests") + 1] == evidence
-    assert args[args.index("--public-key") + 1] == "keys/dioptra.pub"
+    assert args[args.index("--owner") + 1] == "example-owner"
+    key_file = Path(args[args.index("--public-key") + 1])
+    assert key_file.parent == tmp_path
+    assert captured_key.read_text() == public_key
+    assert not key_file.exists()
     assert args[args.index("--registry-script") + 1] == ".github/scripts/registry.py"
     assert ("--apply" in args) == (dry_run == "false")

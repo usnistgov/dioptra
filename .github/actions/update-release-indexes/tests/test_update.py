@@ -33,6 +33,14 @@ SERVICES = {
     f"service-{number}": f"example.test/dioptra/service-{number}" for number in range(7)
 }
 REVISION = "a" * 40
+OWNER = "example-owner"
+REPOSITORY = "example-owner/example-fork"
+SOURCE = f"https://github.com/{REPOSITORY}"
+SITE = "https://example.test/dioptra"
+HOSTS = {
+    "site": f"{SITE}/release-indexes",
+    "release": f"{SOURCE}/releases/download/release-indexes",
+}
 
 
 def record(version: str, number: int) -> dict[str, Any]:
@@ -65,7 +73,7 @@ def document(channel: str, *versions: dict[str, Any]) -> dict[str, Any]:
     return {
         "format_version": 1,
         "channel": channel,
-        "source": "https://github.com/usnistgov/dioptra",
+        "source": SOURCE,
         "versions": list(versions),
     }
 
@@ -97,6 +105,7 @@ class Scenario:
         self.key = root / "trusted public key"
         self.key.write_text("test key")
         self.outputs = root / "outputs"
+        self.requests: list[str] = []
         self.hosts: dict[str, tuple[int, Any]] = {}
         self.tags: dict[str, dict[str, Any]] = {}
         self.incomplete: dict[str, dict[str, Any]] = {}
@@ -114,7 +123,7 @@ class Scenario:
         monkeypatch.setattr(action.shutil, "which", lambda name: f"/tools/{name}")
         monkeypatch.setattr(action.subprocess, "run", self.registry)
 
-    def run(self, *options: str) -> int:
+    def run(self, *options: str, site: bool = True) -> int:
         return int(
             self.action.main(
                 [
@@ -122,21 +131,27 @@ class Scenario:
                     str(self.registry_script),
                     "--output-dir",
                     str(self.directory),
+                    "--owner",
+                    OWNER,
+                    "--repository",
+                    REPOSITORY,
                     "--public-key",
                     str(self.key),
+                    *(("--site-url", SITE + "/") if site else ()),
                     *options,
                 ]
             )
         )
 
     def request(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(str(request.url))
         status, payload = self.hosts.get(str(request.url), (404, None))
         if isinstance(payload, bytes):
             return httpx.Response(status, content=payload)
         return httpx.Response(status, json=payload)
 
     def publish(self, host: str, channel: str, payload: Any, status: int = 200) -> None:
-        self.hosts[f"{self.action.HOSTS[host]}/{channel}.json"] = status, payload
+        self.hosts[f"{HOSTS[host]}/{channel}.json"] = status, payload
 
     def add(self, version: str, number: int) -> str:
         build = record(version, number)
@@ -172,7 +187,8 @@ class Scenario:
         self, argv: list[str], **kwargs: Any
     ) -> subprocess.CompletedProcess[str]:
         assert Path(argv[3]) == self.registry_script
-        command, *args = argv[4:]
+        command, flag, owner, *args = argv[4:]
+        assert (flag, owner) == ("--owner", OWNER)
         if self.offline:
             return subprocess.CompletedProcess(argv, 1, "", "registry unavailable")
         if command == "list-tags":
@@ -235,8 +251,8 @@ def test_incremental_union_and_host_gaps(scenario: Scenario) -> None:
     version and a snapshot must preserve history, mark the immediate successor
     and give each publisher only the tags missing from its own copy.
     """
-    scenario.publish("nist", "stable", document("stable", package("1.2.9", [2])))
-    scenario.publish("github", "stable", document("stable", package("1.2.9", [10])))
+    scenario.publish("site", "stable", document("stable", package("1.2.9", [2])))
+    scenario.publish("release", "stable", document("stable", package("1.2.9", [10])))
     scenario.add("1.2.9", 2)
     stable_tag = scenario.add("1.2.10", 1)
     dev_tag = scenario.add("1.3.0dev0", 1)
@@ -254,7 +270,7 @@ def test_incremental_union_and_host_gaps(scenario: Scenario) -> None:
     )
     assert Path(outputs["stable-file"]) == scenario.directory / "stable.json"
     assert Path(outputs["development-file"]) == scenario.directory / "development.json"
-    for host, missing in (("nist", "1.2.9-build10"), ("github", "1.2.9-build2")):
+    for host, missing in (("site", "1.2.9-build10"), ("release", "1.2.9-build2")):
         status = json.loads(outputs[f"{host}-status"])
         assert set(status["stable"]["missing_builds"]) == {stable_tag, missing}
         assert status["development"] == {
@@ -273,15 +289,15 @@ def test_full_rebuild_reproduces_files(scenario: Scenario) -> None:
     for number in (10, 2):
         scenario.add("1.1.0", number)
     scenario.add("1.2.0dev1", 1)
-    scenario.publish("nist", "stable", document("stable", package("1.1.0", [2])))
+    scenario.publish("site", "stable", document("stable", package("1.1.0", [2])))
     assert scenario.run() == 0
     previous_files = {p.name: p.read_bytes() for p in scenario.directory.iterdir()}
     assert json.loads(previous_files["stable.json"]) == document(
         "stable", package("1.1.0", [2, 10])
     )
-    scenario.publish("nist", "stable", None, status=503)
-    scenario.publish("github", "stable", json.loads(previous_files["stable.json"]))
-    scenario.publish("github", "development", b"damaged")
+    scenario.publish("site", "stable", None, status=503)
+    scenario.publish("release", "stable", json.loads(previous_files["stable.json"]))
+    scenario.publish("release", "development", b"damaged")
     scenario.verified.clear()
     scenario.outputs.unlink()
     assert scenario.run("--full-rebuild") == 0
@@ -292,11 +308,11 @@ def test_full_rebuild_reproduces_files(scenario: Scenario) -> None:
     outputs = dict(
         line.split("=", 1) for line in scenario.outputs.read_text().splitlines()
     )
-    assert json.loads(outputs["nist-status"])["stable"] == {
+    assert json.loads(outputs["site-status"])["stable"] == {
         "status": "unavailable",
         "missing_builds": None,
     }
-    assert json.loads(outputs["github-status"])["stable"] == {
+    assert json.loads(outputs["release-status"])["stable"] == {
         "status": "current",
         "missing_builds": [],
     }
@@ -339,10 +355,10 @@ def test_host_digest_conflict(scenario: Scenario) -> None:
     Either host might be wrong. Both prior output files must survive the
     failure so that a following workflow step cannot publish a chosen winner.
     """
-    scenario.publish("nist", "stable", document("stable", package("1.2.3", [1])))
+    scenario.publish("site", "stable", document("stable", package("1.2.3", [1])))
     different = package("1.2.3", [1])
     different["builds"]["1"]["images"] = record("1.2.3", 8)["images"]
-    scenario.publish("github", "stable", document("stable", different))
+    scenario.publish("release", "stable", document("stable", different))
     assert_failed_without_changes(scenario)
 
 
@@ -352,7 +368,7 @@ def test_registry_outage(scenario: Scenario) -> None:
     Even with a valid NIST file, a failed inventory read must stop both local
     replacement and the publication instructions sent to GitHub Actions.
     """
-    scenario.publish("nist", "stable", document("stable", package("1.2.3", [1])))
+    scenario.publish("site", "stable", document("stable", package("1.2.3", [1])))
     scenario.offline = True
     assert_failed_without_changes(scenario)
 
@@ -363,7 +379,7 @@ def test_full_rebuild_detects_lost_build(scenario: Scenario) -> None:
     The registry has no numbered tag for a record in a readable host file.
     Publishing the reconstructed empty file would discard that record.
     """
-    scenario.publish("github", "stable", document("stable", package("1.2.3", [1])))
+    scenario.publish("release", "stable", document("stable", package("1.2.3", [1])))
     assert_failed_without_changes(scenario, "--full-rebuild")
 
 
@@ -375,6 +391,7 @@ def test_full_rebuild_detects_lost_build(scenario: Scenario) -> None:
         (200, b'{"format_version":1,"format_version":1}'),
         (200, {**document("stable"), "format_version": 2}),
         (200, document("development")),
+        (200, {**document("stable"), "source": "https://github.com/other/dioptra"}),
     ],
 )
 def test_invalid_host_file(scenario: Scenario, status: int, payload: Any) -> None:
@@ -383,7 +400,7 @@ def test_invalid_host_file(scenario: Scenario, status: int, payload: Any) -> Non
     An HTTP failure, unreadable JSON, repeated members, an unsupported format
     or the wrong channel must stop an ordinary update before writing files.
     """
-    scenario.publish("github", "stable", payload, status=status)
+    scenario.publish("release", "stable", payload, status=status)
     assert_failed_without_changes(scenario)
 
 
@@ -396,7 +413,7 @@ def test_invalid_published_build(scenario: Scenario, overrides: dict[str, Any]) 
     """
     entry = package("1.2.3", [1])
     entry["builds"]["1"].update(overrides)
-    scenario.publish("github", "stable", document("stable", entry))
+    scenario.publish("release", "stable", document("stable", entry))
     assert_failed_without_changes(scenario)
 
 
@@ -456,6 +473,56 @@ def test_file_replacement_failure(
     assert not scenario.outputs.exists()
 
 
+def test_omitted_site_only_compares_release(
+    scenario: Scenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Read only release assets and report an empty site status.
+
+    Args:
+        scenario: Local substitutes for the registry and release index hosts.
+        capsys: Fixture for the CLI output.
+    """
+    scenario.publish("release", "stable", document("stable"))
+    assert scenario.run(site=False) == 0
+    assert scenario.requests == [
+        f"{HOSTS['release']}/stable.json",
+        f"{HOSTS['release']}/development.json",
+    ]
+    outputs = dict(
+        line.split("=", 1) for line in scenario.outputs.read_text().splitlines()
+    )
+    assert outputs["site-status"] == ""
+    assert json.loads(outputs["release-status"])["stable"]["status"] == "current"
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["hosts"]["site"] == ""
+    assert (
+        json.loads((scenario.directory / "stable.json").read_text())["source"] == SOURCE
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.test",
+        "/docs",
+        "https:///docs",
+        "https://example.test:invalid/docs",
+        "https://example.test/docs?",
+    ],
+)
+def test_invalid_site_url(scenario: Scenario, url: str) -> None:
+    """Reject an invalid HTTPS base URL before reading indexes.
+
+    Args:
+        scenario: Local substitutes for the registry and release index hosts.
+        url: Invalid documentation site URL.
+    """
+    with pytest.raises(SystemExit) as result:
+        scenario.run("--site-url", url, site=False)
+    assert result.value.code == 2
+    assert scenario.requests == []
+
+
 def test_dry_run_and_empty_channel(
     scenario: Scenario, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -464,15 +531,15 @@ def test_dry_run_and_empty_channel(
     Dry runs should still tell publishers that an empty file needs uploading,
     and name historical versions awaiting import without creating local indexes.
     """
-    scenario.publish("nist", "stable", document("stable"))
+    scenario.publish("site", "stable", document("stable"))
     assert scenario.run("--dry-run", "true", "--full-rebuild", "false") == 0
     output = capsys.readouterr()
     summary = json.loads(output.out)
-    assert summary["hosts"]["nist"]["stable"] == {
+    assert summary["hosts"]["site"]["stable"] == {
         "status": "current",
         "missing_builds": [],
     }
-    assert summary["hosts"]["github"]["stable"] == {
+    assert summary["hosts"]["release"]["stable"] == {
         "status": "missing",
         "missing_builds": [],
     }

@@ -1,0 +1,178 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+name: Publish image index
+description: Publish and sign one Dioptra service index from its platform image digests.
+
+inputs:
+  service:
+    description: Dioptra service whose platform digests to publish.
+    required: true
+  tags:
+    description: Newline-separated index tags. Empty publishes by digest.
+    default: ""
+  sha-tag:
+    description: Full commit SHA to tag if it is absent from the repository.
+    default: ""
+  public-key:
+    description: PEM content of the trusted verification key.
+    required: true
+  private-key:
+    description: PEM content of the private signing key.
+    required: true
+  owner:
+    description: GitHub owner of the image repository in GHCR.
+    default: ${{ github.repository_owner }}
+  dry-run:
+    description: Preview publication and tagging without writes.
+    default: "false"
+
+outputs:
+  digest:
+    description: Published or previewed image index digest.
+    value: ${{ steps.push.outputs.digest }}
+  ref:
+    description: Image index reference qualified by digest.
+    value: ${{ steps.push.outputs.ref }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Cosign and select signing settings
+      id: cosign
+      uses: ./.github/actions/setup-cosign
+
+    - name: Install crane
+      if: ${{ inputs.sha-tag != '' && inputs.dry-run == 'false' }}
+      uses: ./.github/actions/setup-crane
+
+    - name: Set up uv and Python
+      uses: astral-sh/setup-uv@v7
+      with:
+        python-version: "3.11"
+        enable-cache: "false"
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v4
+
+    - name: Download platform digests
+      uses: actions/download-artifact@v8
+      with:
+        path: ${{ runner.temp }}/platform-digests
+        pattern: platform-digest-${{ inputs.service }}-*
+        merge-multiple: true
+
+    - name: Write the verification key
+      id: key
+      shell: bash
+      env:
+        PUBLIC_KEY: ${{ inputs.public-key }}
+      run: |
+        if [[ -z "$PUBLIC_KEY" ]]; then
+          echo "::error::The public-key input is required."
+          exit 1
+        fi
+        key_file=$(mktemp "$RUNNER_TEMP/dioptra-public-key.XXXXXX")
+        printf '%s' "$PUBLIC_KEY" > "$key_file"
+        printf 'path=%s\n' "$key_file" >> "$GITHUB_OUTPUT"
+
+    - name: Push the image index
+      id: push
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        OWNER: ${{ inputs.owner }}
+        SERVICE: ${{ inputs.service }}
+        TAGS: ${{ inputs.tags }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        uv run --no-project --script "$ACTION_PATH/publish.py" push \
+          --owner "$OWNER" --service "$SERVICE" --platform-digests "$RUNNER_TEMP/platform-digests" \
+          --tags "$TAGS" --digest-file "$RUNNER_TEMP/index-digest/$SERVICE.json" --dry-run "$DRY_RUN"
+
+    - name: Sign image (FIPS), first attempt
+      id: first-sign
+      if: ${{ inputs.dry-run == 'false' }}
+      continue-on-error: true
+      uses: usnistgov/sign-image-fips@v1
+      with:
+        image: ${{ steps.push.outputs.ref }}
+        private-key: ${{ inputs.private-key }}
+        public-key: ${{ inputs.public-key }}
+        cosign-release: ${{ steps.cosign.outputs.cosign-release }}
+        go-version: ${{ steps.cosign.outputs.go-version }}
+        gofips140-version: ${{ steps.cosign.outputs.gofips140-version }}
+
+    - name: Wait before retrying signing
+      if: ${{ steps.first-sign.outcome == 'failure' }}
+      shell: bash
+      run: sleep 2
+
+    - name: Sign image (FIPS), second attempt
+      id: second-sign
+      if: ${{ steps.first-sign.outcome == 'failure' }}
+      continue-on-error: true
+      uses: usnistgov/sign-image-fips@v1
+      with:
+        image: ${{ steps.push.outputs.ref }}
+        private-key: ${{ inputs.private-key }}
+        public-key: ${{ inputs.public-key }}
+        cosign-release: ${{ steps.cosign.outputs.cosign-release }}
+        go-version: ${{ steps.cosign.outputs.go-version }}
+        gofips140-version: ${{ steps.cosign.outputs.gofips140-version }}
+
+    - name: Wait before retrying signing
+      if: ${{ steps.second-sign.outcome == 'failure' }}
+      shell: bash
+      run: sleep 4
+
+    - name: Sign image (FIPS), third attempt
+      if: ${{ steps.second-sign.outcome == 'failure' }}
+      uses: usnistgov/sign-image-fips@v1
+      with:
+        image: ${{ steps.push.outputs.ref }}
+        private-key: ${{ inputs.private-key }}
+        public-key: ${{ inputs.public-key }}
+        cosign-release: ${{ steps.cosign.outputs.cosign-release }}
+        go-version: ${{ steps.cosign.outputs.go-version }}
+        gofips140-version: ${{ steps.cosign.outputs.gofips140-version }}
+
+    - name: Apply the commit SHA tag if absent
+      if: ${{ inputs.sha-tag != '' }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        OWNER: ${{ inputs.owner }}
+        SERVICE: ${{ inputs.service }}
+        SHA_TAG: ${{ inputs.sha-tag }}
+        DIGEST: ${{ steps.push.outputs.digest }}
+        PUBLIC_KEY_PATH: ${{ steps.key.outputs.path }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        uv run --no-project --script "$ACTION_PATH/publish.py" tag-commit \
+          --registry-script "$GITHUB_WORKSPACE/.github/scripts/registry.py" --owner "$OWNER" \
+          --service "$SERVICE" --sha-tag "$SHA_TAG" --digest "$DIGEST" \
+          --public-key "$PUBLIC_KEY_PATH" --dry-run "$DRY_RUN"
+
+    - name: Upload the signed index digest
+      if: ${{ inputs.dry-run == 'false' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: index-digest-${{ inputs.service }}
+        path: ${{ runner.temp }}/index-digest/${{ inputs.service }}.json
+        retention-days: 1
+        overwrite: true
+        if-no-files-found: error
