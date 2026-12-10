@@ -261,6 +261,7 @@ def test_queue_create_snapshot_creator_not_member(
 def test_queue_create_snapshot_creator_not_member_public_group(
     queue_repo, account, db_session: DBSession, fake_data
 ):
+    account.group.public = True
     queue_snap1 = fake_data.queue(account.user, account.group)
     queue_repo.create(queue_snap1)
     db_session.commit()

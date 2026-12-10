@@ -240,7 +240,7 @@ def _backfill_personal_groups() -> None:
 def upgrade() -> None:
     op.add_column(
         "groups",
-        sa.Column("public", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("public", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.create_index(
         op.f("ix_groups_user_id_name"),
