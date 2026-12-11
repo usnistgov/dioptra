@@ -53,6 +53,10 @@ const router = createRouter({
           path: "/entrypoints/:id",
           component: () => import("../views/CreateEntryPoint.vue"),
         },
+        {
+          path: "/entrypoints/:id/:draftType/:newRevisionDraft?",
+          component: () => import("../views/CreateEntryPoint.vue"),
+        },
       ],
     },
     {

@@ -58,6 +58,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
     if (mode.value === "editResource" || mode.value === "editDraft") {
       try {
         const res = await api.getItem(type, Number(route.params.id), mode.value === "editDraft");
+        console.log('getDraft = ', res.data)
         return res.data;
       } catch (err) {
         const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
@@ -69,6 +70,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
     if (mode.value === "editRevisionDraft") {
       try {
         const res = await api.getRevisionDraft(type, Number(route.params.id));
+        console.log('getRevision = ', res.data)
         return res.data;
       } catch (err) {
         const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
@@ -78,7 +80,10 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
   }
 
   function filterPayload(type: keyof api.CreateParams, data: object): Record<string, unknown> {
-    const fields = mode.value === "createResource" ? createParams[type] : updateParams[type];
+    let fields = mode.value === "createResource" ? createParams[type] : updateParams[type];
+    if (mode.value === "editDraft" && type === "entrypoints") {
+      fields = createParams.entrypoints.filter((field) => field !== "group");
+    }
     return Object.fromEntries(
       Object.entries(data).filter(
         ([key]) => fields.includes(key) || (mode.value === "editRevisionDraft" && key === "resourceSnapshot"),
@@ -89,6 +94,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
   async function submitForm<T extends keyof api.CreateParams>(
     type: T,
     data: (api.CreateParams[T] | api.UpdateParams[T]) & { resourceSnapshot?: number | null },
+    onSaved?: () => void,
   ): Promise<void> {
     const payload = filterPayload(type, data);
 
@@ -129,6 +135,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
 
       notify.success(`Successfully ${action} '${name}'`);
       store.savedForms[type] = null;
+      onSaved?.();
       router.push({
         path: `/${type}`,
         query: mode.value === "editDraft" ? { tab: "drafts" } : {},
@@ -146,7 +153,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
       const res = await api.addDraft(type, payload as api.CreateParams[T], Number(route.params.id));
       notify.success(`Successfully created '${res.data.payload.name}'`);
       store.savedForms[type] = null;
-      router.push({ path: `/${type}`, query: { tab: "drafts" } });
+      await router.push({ path: `/${type}`, query: { tab: "drafts" } });
     } catch (err) {
       const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
       notify.error(message ?? "Could not submit form.");
@@ -161,6 +168,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
       resourceSnapshot?: number | null;
     },
     hasChanges: boolean,
+    onConverted?: () => void,
   ): Promise<void> {
     const isRevisionDraft = mode.value === "editRevisionDraft";
     if (mode.value !== "editDraft" && !isRevisionDraft) return;
@@ -193,7 +201,8 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
       await api.convertToResource(draftId);
       notify.success(name ? `Successfully converted '${name}'` : "Successfully converted draft.");
       store.savedForms[type] = null;
-      router.push(`/${type}`);
+      onConverted?.();
+      await router.push(`/${type}`);
     } catch (err) {
       const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
       notify.error(message ?? "Could not convert draft.");

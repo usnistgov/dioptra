@@ -47,11 +47,15 @@ export type CreateParams = {
   };
   entrypoints: {
     name: string;
+    group: number;
     description: string;
     taskGraph: string;
+    artifactGraph: string;
     parameters: EntrypointParameters[];
+    artifactParameters: object[];
     queues: number[];
     plugins: number[];
+    artifactPlugins: number[];
   };
   models: {
     name: string;

@@ -100,13 +100,7 @@ const columns = [
   { name: "tags", label: "Tags", align: "left", field: "tags", sortable: false },
 ];
 
-const draftColumns = [
-  { name: "id", label: "ID", align: "left", field: "id", sortable: false },
-  { name: "name", label: "Name", align: "left", field: "name", sortable: true },
-  { name: "description", label: "Description", align: "left", field: "description", sortable: true },
-  { name: "createdOn", label: "Created On", align: "left", field: "createdOn", sortable: true },
-  { name: "lastModifiedOn", label: "Last Modified", align: "left", field: "lastModifiedOn", sortable: true },
-];
+const draftColumns = columns.filter(({ name }) => name !== "hasDraft" && name !== "tags");
 
 const showDrafts = ref(route.query.tab === "drafts");
 
