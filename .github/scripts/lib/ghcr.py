@@ -30,7 +30,6 @@ from .constants import (
     INDEX_TYPES,
     LABELS,
     REGISTRY_HOST,
-    REPOSITORY_PREFIX,
 )
 
 
@@ -92,21 +91,22 @@ class Repository:
 
     Attributes:
         client: HTTP client shared with the caller, who owns its lifetime.
-        name: Repository path within GHCR, such as ``usnistgov/dioptra/restapi``.
+        name: Repository path within GHCR, such as ``example-owner/dioptra/restapi``.
         image: Repository name including the registry host.
         base_url: Registry API URL for this repository.
         pull_token: Anonymous credential for reading this repository.
     """
 
-    def __init__(self, client: httpx.Client, service: str) -> None:
+    def __init__(self, client: httpx.Client, owner: str, service: str) -> None:
         """Initialize a Repository object.
 
         Args:
             client: HTTP client configured to follow registry download redirects.
+            owner: GitHub login that owns the GHCR repository.
             service: Dioptra service name, such as ``restapi``.
         """
         self.client = client
-        self.name = f"{REPOSITORY_PREFIX}/{service}"
+        self.name = f"{owner.lower()}/dioptra/{service}"
         self.image = f"{REGISTRY_HOST}/{self.name}"
         self.base_url = f"https://{REGISTRY_HOST}/v2/{self.name}"
 

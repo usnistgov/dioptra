@@ -14,22 +14,127 @@
 #
 # ACCESS THE FULL CC BY 4.0 LICENSE HERE:
 # https://creativecommons.org/licenses/by/4.0/legalcode
-name: Publish dioptra-platform package to PyPI
+
+name: Release Dioptra
 
 on:
   push:
+    branches:
+      - main
+      - dev
     tags:
       - "*.*.*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check release eligibility and preview the tag.
+        type: boolean
+        default: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  test:
+  detect:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      decision: ${{ steps.branch.outputs.decision || (steps.validate.outcome == 'success' && 'release' || '') }}
+      version: ${{ steps.branch.outputs.version || steps.validate.outputs.version }}
+      channel: ${{ steps.branch.outputs.channel || steps.tag-channel.outputs.channel }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: Check out release source with its tags
+        id: source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up uv and Python
+        if: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'branch' }}
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+          enable-cache: false
+
+      - name: Check branch release eligibility
+        if: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'branch' }}
+        id: branch
+        env:
+          BRANCH: ${{ github.ref_name }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          command -v uv >/dev/null || { echo "::error::uv is required on PATH."; exit 1; }
+          command -v jq >/dev/null || { echo "::error::jq is required on PATH."; exit 1; }
+
+          status=0
+          report=$(uv run --no-project --script .github/scripts/release_version.py release --branch "$BRANCH") || status=$?
+          if (( status > 1 )); then
+            exit "$status"
+          fi
+
+          decision=$(jq -er '.decision' <<< "$report")
+          reason=$(jq -er '.reason' <<< "$report")
+          version=$(jq -er '.version' <<< "$report")
+          channel=$(jq -er '.channel' <<< "$report")
+          printf '## Release eligibility\n\nDecision %s. %s\n\nVersion %s (%s).\n' \
+            "$decision" "$reason" "$version" "$channel" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$DRY_RUN" == true ]]; then
+            planned_tag=none
+            if [[ "$decision" == release ]]; then
+              planned_tag=$version
+            fi
+            printf '\nPlanned Git tag: %s\n' "$planned_tag" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [[ "$decision" == fail ]]; then
+            printf '::error::%s\n' "$reason"
+            exit 1
+          fi
+          printf 'decision=%s\nversion=%s\nchannel=%s\n' "$decision" "$version" "$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python for tag validation
+        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: ".python-version"
+
+      - name: Validate release tag
+        if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+        id: validate
+        uses: ./.github/actions/validate-release-tag
+        with:
+          tag: ${{ github.ref_name }}
+
+      - name: Read the release channel from the validated tag
+        if: ${{ steps.validate.outcome == 'success' }}
+        id: tag-channel
+        env:
+          CHANNEL: ${{ steps.validate.outputs.is-prerelease == 'true' && 'development' || 'stable' }}
+        run: printf 'channel=%s\n' "$CHANNEL" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: detect
+    if: ${{ needs.detect.outputs.decision == 'release' && !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.commit }}
+          persist-credentials: false
 
-      - name: install English words dictionary
-        if: ${{ matrix.os == 'ubuntu-24.04' }}
-        run: sudo apt install -y wamerican
+      - name: Install English words dictionary
+        run: |
+          command -v sudo >/dev/null || { echo "::error::sudo is required on PATH."; exit 1; }
+          command -v apt-get >/dev/null || { echo "::error::apt-get is required on PATH."; exit 1; }
+          sudo apt-get install -y wamerican
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -37,43 +142,82 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
-      - name: Set up Python
-        run: uv python install
+      - name: Run unit tests
+        run: |
+          command -v uv >/dev/null || { echo "::error::uv is required on PATH."; exit 1; }
+          command -v uvx >/dev/null || { echo "::error::uvx is required on PATH."; exit 1; }
+          uv python install
+          uvx tox run -e pytest
 
-      - name: Run unit tests to prevent broken packages from publishing
-        run: uvx tox run -e pytest
+  build:
+    needs: detect
+    if: ${{ needs.detect.outputs.decision == 'release' && !inputs.dry_run }}
+    uses: ./.github/workflows/reusable-build-images.yml
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    secrets: inherit
+    with:
+      ref: ${{ needs.detect.outputs.commit }}
+      version-label: ${{ needs.detect.outputs.version }}
+      public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+      documentation-url: ${{ vars.DOCS_SITE_URL }}
 
-  validate:
+  tag:
+    needs: [detect, test, build]
+    if: ${{ github.ref_type == 'branch' }}
     runs-on: ubuntu-24.04
-    outputs:
-      version: ${{ steps.validate.outputs.version }}
-      is-prerelease: ${{ steps.validate.outputs.is-prerelease }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
-
-      - name: "Set up Python"
-        uses: actions/setup-python@v7
         with:
-          python-version-file: ".python-version"
+          ref: ${{ needs.detect.outputs.commit }}
+          persist-credentials: true
 
-      - name: Validate release tag
-        id: validate
-        uses: ./.github/actions/validate-release-tag
-        with:
-          tag: ${{ github.ref_name }}
+      - name: Create and push an annotated release tag
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.detect.outputs.commit }}
+        run: |
+          command -v git >/dev/null || { echo "::error::Git is required on PATH."; exit 1; }
+          tag_ref="refs/tags/$VERSION"
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -a -m "Release $VERSION" -- "$VERSION" "$RELEASE_COMMIT"
 
-  publish:
-    needs:
-      - test
-      - validate
+          # A non-forced push protects the remote tag if another run created it.
+          if git push origin "$tag_ref"; then
+            exit 0
+          fi
+          git fetch --no-tags origin "$tag_ref"
+          tagged_commit=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+          if [[ "$tagged_commit" != "$RELEASE_COMMIT" ]]; then
+            printf '::error::Tag %s already points to %s. Expected %s.\n' \
+              "$VERSION" "$tagged_commit" "$RELEASE_COMMIT"
+            exit 1
+          fi
+          printf 'Tag %s already points to %s.\n' "$VERSION" "$RELEASE_COMMIT"
+
+  upload:
+    needs: [detect, test, build, tag]
+    # A manual tag push skips tag creation and still requires successful tests and images.
+    if: >-
+      ${{ !cancelled() && needs.test.result == 'success' && needs.build.result == 'success' &&
+          (needs.tag.result == 'success' ||
+           (github.event_name == 'push' && github.ref_type == 'tag' && needs.tag.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     environment:
-      name: ${{ needs.validate.outputs.is-prerelease == 'true' && 'testpypi' || 'pypi' }}
+      name: ${{ needs.detect.outputs.channel == 'development' && 'testpypi' || 'pypi' }}
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.commit }}
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -84,18 +228,119 @@ jobs:
         uses: astral-sh/setup-uv@v7
 
       - name: Build package
-        run: uv build
+        run: |
+          command -v uv >/dev/null || { echo "::error::uv is required on PATH."; exit 1; }
+          uv build
 
       - name: Store the distribution packages
         uses: actions/upload-artifact@v7
         with:
-          name: python-package-distributions
+          name: python-package-distributions-${{ github.run_attempt }}
           path: dist/
 
-      - name: Publish to TestPyPI
-        if: needs.validate.outputs.is-prerelease == 'true'
-        run: uv publish --index testpypi
+      - name: Publish the distributions with retries
+        env:
+          CHANNEL: ${{ needs.detect.outputs.channel }}
+        run: |
+          command -v uv >/dev/null || { echo "::error::uv is required on PATH."; exit 1; }
+          command -v sleep >/dev/null || { echo "::error::sleep is required on PATH."; exit 1; }
+          if [[ "$CHANNEL" == development ]]; then
+            publish_args=(--publish-url https://test.pypi.org/legacy/ --check-url https://test.pypi.org/simple/)
+          else
+            publish_args=(--check-url https://pypi.org/simple/)
+          fi
 
-      - name: Publish to PyPI
-        if: needs.validate.outputs.is-prerelease == 'false'
-        run: uv publish
+          for delay in 5 10; do
+            if uv publish "${publish_args[@]}"; then
+              exit 0
+            fi
+            printf 'Package upload failed. Retrying in %s seconds.\n' "$delay" >&2
+            sleep "$delay"
+          done
+          uv publish "${publish_args[@]}"
+
+  complete:
+    needs: [detect, build, upload]
+    if: ${{ !cancelled() && needs.upload.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: tag-completed-image-build
+      queue: max
+      cancel-in-progress: false
+    outputs:
+      new-build: ${{ steps.tag.outputs.new-build }}
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the completed build
+        id: tag
+        uses: ./.github/actions/tag-completed-image-build
+        with:
+          version: ${{ needs.detect.outputs.version }}
+          digests: ${{ needs.build.outputs.digests }}
+          started-at: ${{ needs.build.outputs.created }}
+          public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+
+      - name: Summarize the completed build
+        env:
+          RESULT: ${{ steps.tag.outputs.result }}
+          BUILD_NUMBER: ${{ steps.tag.outputs.build-number }}
+        run: |
+          printf '## Image build completion\n\n| Result | Build number |\n| --- | --- |\n| %s | %s |\n' \
+            "$RESULT" "${BUILD_NUMBER:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: complete
+    if: ${{ !cancelled() && needs.complete.result == 'success' && needs.complete.outputs.new-build == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Request release index and documentation publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v gh >/dev/null || { echo "::error::GitHub CLI (gh) is required on PATH."; exit 1; }
+          gh workflow run publish-release-indexes.yml --repo "$GITHUB_REPOSITORY" --ref main
+          gh workflow run sphinx-docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  report:
+    needs: [detect, test, build, tag, upload, complete, publish]
+    if: ${{ !cancelled() && needs.detect.outputs.decision == 'release' && !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: workflow-failure-report
+      cancel-in-progress: false
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Report the release outcome
+        uses: ./.github/actions/report-workflow-failure
+        with:
+          outcome: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          category: release-${{ needs.detect.outputs.version }}
+          title: Release ${{ needs.detect.outputs.version }} publication failed
+          assignees: ${{ github.actor }}
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          token: ${{ github.token }}

@@ -33,6 +33,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.ref == 'refs/heads/main' && '0' || '1' }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -47,12 +49,45 @@ jobs:
       - name: build the documentation
         run: uvx -p "3.11" tox run -e docs
 
-      - name: Generate release indexes for the NIST site
-        if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check for a completed image build
+        id: completed-build
+        if: ${{ github.ref == 'refs/heads/main' && vars.DOCS_SITE_URL != '' && vars.DOCS_PUBLISH_BRANCH != '' }}
+        shell: bash
+        env:
+          REGISTRY_OWNER: ${{ github.repository_owner }}
+        run: |
+          command -v uv >/dev/null || { echo "::error::uv is required on PATH."; exit 1; }
+          command -v jq >/dev/null || { echo "::error::jq is required on PATH."; exit 1; }
+
+          # A branch policy failure (status 1) still reports the project version.
+          status=0
+          report=$(uv run --no-project --script .github/scripts/release_version.py release --branch main) || status=$?
+          if (( status > 1 )); then
+            exit "$status"
+          fi
+          version=$(jq -er '.version' <<< "$report")
+          inventory=$(uv run --no-project --script .github/scripts/registry.py list-tags --owner "$REGISTRY_OWNER" --version "$version")
+
+          # A complete build has the same numbered tag in all seven repositories.
+          completed=$(jq -r '
+            .tags as $tags
+            | ($tags | length) as $service_count
+            | $service_count == 7
+              and ([$tags[] | unique[]] | group_by(.) | any(length == $service_count))
+          ' <<< "$inventory")
+          printf 'completed=%s\n' "$completed" >> "$GITHUB_OUTPUT"
+          if [[ "$completed" == false ]]; then
+            printf 'Documentation deployment skipped. Dioptra %s has no completed image build.\n' \
+              "$version" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Generate release indexes for the documentation site
+        if: ${{ steps.completed-build.outputs.completed == 'true' }}
         uses: ./.github/actions/update-release-indexes
         with:
           output-dir: docs/build/release-indexes
-          public-key: keys/dioptra.pub
+          public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+          site-url: ${{ vars.DOCS_SITE_URL }}
 
       - name: archive the documentation
         uses: actions/upload-artifact@v7
@@ -62,11 +97,16 @@ jobs:
 
       - name: deploy documentation to github pages
         uses: peaceiris/actions-gh-pages@v4
-        if: ${{ github.ref == 'refs/heads/main' }}
+        if: ${{ steps.completed-build.outputs.completed == 'true' }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: docs/build
-          publish_branch: nist-pages
+          publish_branch: ${{ vars.DOCS_PUBLISH_BRANCH }}
           user_name: "github-actions[bot]"
           user_email: "github-actions[bot]@users.noreply.github.com"
           commit_message: ${{ github.event.head_commit.message }}
+
+      - name: Report skipped documentation deployment
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (vars.DOCS_SITE_URL == '' || vars.DOCS_PUBLISH_BRANCH == '') }}
+        run: |
+          echo "Documentation deployment skipped. Set both DOCS_SITE_URL and DOCS_PUBLISH_BRANCH to enable it." >> "$GITHUB_STEP_SUMMARY"
