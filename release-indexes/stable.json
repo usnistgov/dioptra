@@ -7,7 +7,7 @@
       "version": "1.2.4",
       "maintained": true,
       "superseded_by": null,
-      "latest_build": 1,
+      "latest_build": 2,
       "builds": {
         "1": {
           "tag": "1.2.4-build1",
@@ -21,6 +21,20 @@
             "restapi": "ghcr.io/usnistgov/dioptra/restapi@sha256:b921ea8e69022579277eb70c5491f3a5cd36c910d6daa79c1d37e6e973c48c2e",
             "tensorflow2-cpu": "ghcr.io/usnistgov/dioptra/tensorflow2-cpu@sha256:0fa4bb8683b27ca736796583f6f29bd8e40bb7ea53f01f6d3b9470a6b9af6df3",
             "tensorflow2-gpu": "ghcr.io/usnistgov/dioptra/tensorflow2-gpu@sha256:a52a17217281dac313003004adaa075c9a45029ee7fdbe185a8f56b0182eb85f"
+          }
+        },
+        "2": {
+          "tag": "1.2.4-build2",
+          "revision": "93266a850ed1c7e17b140eedf6dfb2468ff2c02c",
+          "created": "2026-12-11T17:02:07Z",
+          "images": {
+            "mlflow-tracking": "ghcr.io/usnistgov/dioptra/mlflow-tracking@sha256:d863167bda1cb0292d62ae82de3b70c047ce4abff5ea3520fe4f3cf2dabadc3c",
+            "nginx": "ghcr.io/usnistgov/dioptra/nginx@sha256:04e2d952f808997cde0bb08d9b228b925c4437dd71580dfc67dc72f988d126c0",
+            "pytorch-cpu": "ghcr.io/usnistgov/dioptra/pytorch-cpu@sha256:5d8d3bcba5295dde9ab8bc6522283795add2ec8951491baa6daeadd63bca9b5b",
+            "pytorch-gpu": "ghcr.io/usnistgov/dioptra/pytorch-gpu@sha256:061db9461ddd23e591370c7479a19a9f4a02970c162fb1dfab7c255d5821eccd",
+            "restapi": "ghcr.io/usnistgov/dioptra/restapi@sha256:369e40b59d3191ccbec6e72eb7e678781c3253c80f96c5fb30d0d7bdbe50b3c9",
+            "tensorflow2-cpu": "ghcr.io/usnistgov/dioptra/tensorflow2-cpu@sha256:e3bb5aabc64bb33716733200bf061b3d48ec311f657a610233c07e9bba6d6c35",
+            "tensorflow2-gpu": "ghcr.io/usnistgov/dioptra/tensorflow2-gpu@sha256:82941ebf908c981bfd360965eb7981adf598d4fd1324401a7ba69c01eaec1689"
           }
         }
       }
