@@ -90,6 +90,26 @@ def test_drafts_cannot_update_another_creators_draft(
     assert draft.payload == original
 
 
+@pytest.mark.parametrize("by_id", [False, True])
+def test_drafts_cannot_update_in_deleted_group(
+    db_session, drafts_repo, draft_stuff, by_id
+):
+    draft = draft_stuff["draft_resources"][0]
+    original = draft.payload.copy()
+    db_session.add(m.GroupLock("delete", draft.target_owner))
+    db_session.flush()
+
+    with pytest.raises(e.EntityDeletedError):
+        drafts_repo.update(
+            draft.draft_resource_id if by_id else draft,
+            {"draft": "updated"},
+            creator=draft.creator,
+        )
+
+    db_session.expire_all()
+    assert draft.payload == original
+
+
 @pytest.fixture
 def draft_stuff(db_session: DBSession, fake_data, draft_content):
     """
@@ -437,6 +457,7 @@ def test_drafts_create_draft_resource_user_not_in_group(
 ):
     acct1 = fake_data.account()
     acct2 = fake_data.account()
+    acct1.group.public = False
 
     db_session.add_all([acct1.user, acct1.group, acct2.user, acct2.group])
     db_session.commit()
@@ -450,6 +471,27 @@ def test_drafts_create_draft_resource_user_not_in_group(
 
     with pytest.raises(e.UserNotInGroupError):
         drafts_repo.create_draft_resource(draft)
+
+
+def test_drafts_create_draft_resource_user_not_in_group_public_group(
+    db_session: DBSession, drafts_repo, draft_content, fake_data
+):
+    acct1 = fake_data.account()
+    acct2 = fake_data.account()
+    acct1.group.public = True
+
+    db_session.add_all([acct1.user, acct1.group, acct2.user, acct2.group])
+    db_session.commit()
+
+    draft = m.DraftResource(
+        "queue",
+        draft_content,
+        acct1.group,
+        acct2.user,
+    )
+
+    drafts_repo.create_draft_resource(draft)
+    db_session.commit()
 
 
 def test_drafts_create_draft_resource_already_exists(
@@ -533,7 +575,9 @@ def test_drafts_create_draft_resource_invalid_base_resource_type(
     )
 
     with pytest.raises(e.DraftBaseInvalidError):
-        drafts_repo.create_draft_resource(draft)
+        drafts_repo.create_draft_resource(
+            draft, expected_base_resource_type=EntityType.ENTRY_POINT
+        )
 
 
 def test_drafts_create_draft_modification(
@@ -745,6 +789,7 @@ def test_drafts_create_draft_modification_user_not_in_group(
 
     acct1 = fake_data.account()
     acct2 = fake_data.account()
+    acct1.group.public = False
     queue = fake_data.queue(acct1.user, acct1.group)
 
     db_session.add_all([acct1.user, acct1.group, acct2.user, acct2.group, queue])
@@ -769,6 +814,38 @@ def test_drafts_create_draft_modification_user_not_in_group(
 
     with pytest.raises(e.UserNotInGroupError):
         drafts_repo.create_draft_modification(draft)
+
+
+def test_drafts_create_draft_modification_user_not_in_group_public_group(
+    db_session: DBSession, drafts_repo, fake_data
+):
+    acct1 = fake_data.account()
+    acct2 = fake_data.account()
+    acct1.group.public = True
+    queue = fake_data.queue(acct1.user, acct1.group)
+
+    db_session.add_all([acct1.user, acct1.group, acct2.user, acct2.group, queue])
+    db_session.commit()
+
+    toplevel_data = {
+        "resource_data": {
+            "draft": "stuff",
+            "number": 5,
+        },
+        "resource_id": queue.resource_id,
+        "resource_snapshot_id": queue.resource_snapshot_id,
+        "base_resource_id": None,
+    }
+
+    draft = m.DraftResource(
+        "queue",
+        toplevel_data,
+        acct1.group,
+        acct2.user,
+    )
+
+    drafts_repo.create_draft_modification(draft)
+    db_session.commit()
 
 
 def test_drafts_create_draft_modification_draft_already_exists(
@@ -983,6 +1060,7 @@ def test_drafts_get_modification_by_user(drafts_repo, draft_stuff):
     found_draft = drafts_repo.get_draft_modification_by_user(
         draft.creator,
         queue,
+        resource_type=EntityType.QUEUE,
     )
 
     assert found_draft is not None
@@ -991,6 +1069,7 @@ def test_drafts_get_modification_by_user(drafts_repo, draft_stuff):
     found_draft = drafts_repo.get_draft_modification_by_user(
         draft.creator.user_id,
         queue.resource_id,
+        resource_type=EntityType.QUEUE,
     )
 
     assert found_draft is not None
@@ -1004,6 +1083,7 @@ def test_drafts_get_modification_by_user_user_not_exist(drafts_repo, draft_stuff
         drafts_repo.get_draft_modification_by_user(
             999999,
             queue,
+            resource_type=EntityType.QUEUE,
         )
 
 
@@ -1033,6 +1113,7 @@ def test_drafts_get_modification_by_user_user_deleted(
         drafts_repo.get_draft_modification_by_user(
             user2,
             queue,
+            resource_type=EntityType.QUEUE,
         )
 
 
@@ -1043,7 +1124,24 @@ def test_drafts_get_modification_by_user_resource_not_exist(drafts_repo, draft_s
         drafts_repo.get_draft_modification_by_user(
             draft.creator,
             999999,
+            resource_type=EntityType.QUEUE,
         )
+
+
+def test_drafts_get_modification_by_user_rejects_wrong_resource_type(
+    drafts_repo, draft_stuff
+):
+    draft = draft_stuff["draft_mods"][1]
+    base_resource = draft_stuff["base_resource"]
+
+    with pytest.raises(e.EntityDoesNotExistError) as exc_info:
+        drafts_repo.get_draft_modification_by_user(
+            draft.creator,
+            base_resource.resource_id,
+            resource_type=EntityType.QUEUE,
+        )
+
+    assert exc_info.value.entity_type is EntityType.QUEUE
 
 
 def test_drafts_get_modification_by_user_resource_deleted(
@@ -1060,6 +1158,7 @@ def test_drafts_get_modification_by_user_resource_deleted(
         drafts_repo.get_draft_modification_by_user(
             draft.creator,
             queue,
+            resource_type=EntityType.QUEUE,
         )
 
 
@@ -1081,22 +1180,31 @@ def test_drafts_get_modification_by_user_not_found(
     db_session.add(user2)
     db_session.commit()
 
-    found_draft = drafts_repo.get_draft_modification_by_user(user2, queue)
+    found_draft = drafts_repo.get_draft_modification_by_user(
+        user2, queue, resource_type=EntityType.QUEUE
+    )
     assert found_draft is None
 
 
 def test_drafts_get_num_draft_modifications(drafts_repo, draft_stuff):
 
-    num = drafts_repo.get_num_draft_modifications(draft_stuff["queues"][0][0].resource)
-
-    assert num == 1
-
-    num = drafts_repo.get_num_draft_modifications(draft_stuff["queues"][0][0])
+    num = drafts_repo.get_num_draft_modifications(
+        draft_stuff["queues"][0][0].resource,
+        resource_type=EntityType.QUEUE,
+    )
 
     assert num == 1
 
     num = drafts_repo.get_num_draft_modifications(
-        draft_stuff["queues"][0][0].resource_id
+        draft_stuff["queues"][0][0],
+        resource_type=EntityType.QUEUE,
+    )
+
+    assert num == 1
+
+    num = drafts_repo.get_num_draft_modifications(
+        draft_stuff["queues"][0][0].resource_id,
+        resource_type=EntityType.QUEUE,
     )
 
     assert num == 1
@@ -1107,29 +1215,49 @@ def test_drafts_get_num_draft_modifications_except(drafts_repo, draft_stuff):
     # alpha created the groupa draft mods, so excluding him, there should be
     # none found.
     num = drafts_repo.get_num_draft_modifications(
-        draft_stuff["queues"][0][0].resource, except_user=draft_stuff["alpha"]
+        draft_stuff["queues"][0][0].resource,
+        except_user=draft_stuff["alpha"],
+        resource_type=EntityType.QUEUE,
     )
 
     assert num == 0
 
     num = drafts_repo.get_num_draft_modifications(
-        draft_stuff["queues"][0][0].resource, except_user=draft_stuff["alpha"].user_id
+        draft_stuff["queues"][0][0].resource,
+        except_user=draft_stuff["alpha"].user_id,
+        resource_type=EntityType.QUEUE,
     )
 
     assert num == 0
 
     # excluding a different user, 1 should be found
     num = drafts_repo.get_num_draft_modifications(
-        draft_stuff["queues"][0][0].resource, except_user=draft_stuff["dixon"]
+        draft_stuff["queues"][0][0].resource,
+        except_user=draft_stuff["dixon"],
+        resource_type=EntityType.QUEUE,
     )
 
     assert num == 1
 
     num = drafts_repo.get_num_draft_modifications(
-        draft_stuff["queues"][0][0].resource, except_user=draft_stuff["dixon"].user_id
+        draft_stuff["queues"][0][0].resource,
+        except_user=draft_stuff["dixon"].user_id,
+        resource_type=EntityType.QUEUE,
     )
 
     assert num == 1
+
+
+def test_drafts_get_num_modifications_rejects_wrong_resource_type(
+    drafts_repo, draft_stuff
+):
+    with pytest.raises(e.EntityDoesNotExistError) as exc_info:
+        drafts_repo.get_num_draft_modifications(
+            draft_stuff["base_resource"].resource_id,
+            resource_type=EntityType.QUEUE,
+        )
+
+    assert exc_info.value.entity_type is EntityType.QUEUE
 
 
 def test_drafts_get_by_filters_draft_type(drafts_repo, draft_stuff):
@@ -1267,6 +1395,7 @@ def test_drafts_get_by_filters_base_resource(drafts_repo, draft_stuff):
         draft_stuff["dell"],
         None,
         draft_stuff["base_resource"].resource_id,
+        base_resource_type=EntityType.ENTRY_POINT,
     )
 
     assert len(drafts) == 10
@@ -1282,16 +1411,35 @@ def test_drafts_get_by_filters_base_resource_not_found(drafts_repo, draft_stuff)
             None,
             # bad base resource ID
             999999,
+            base_resource_type=EntityType.ENTRY_POINT,
         )
+
+
+def test_drafts_get_by_filters_rejects_wrong_base_resource_type(
+    drafts_repo, draft_stuff
+):
+    queue = draft_stuff["queues"][0][0]
+
+    with pytest.raises(e.EntityDoesNotExistError) as exc_info:
+        drafts_repo.get_by_filters_paged(
+            DraftType.ANY,
+            "queue",
+            draft_stuff["abi"],
+            None,
+            queue.resource_id,
+            base_resource_type=EntityType.ENTRY_POINT,
+        )
+
+    assert exc_info.value.entity_type is EntityType.ENTRY_POINT
 
 
 def test_drafts_get_by_filters_base_resource_deleted(
     db_session: DBSession, drafts_repo, draft_stuff
 ):
 
-    queue_resource = draft_stuff["queues"][0][0].resource
+    base_resource = draft_stuff["base_resource"]
 
-    delete_lock = m.ResourceLock(resource_lock_types.DELETE, queue_resource)
+    delete_lock = m.ResourceLock(resource_lock_types.DELETE, base_resource.resource)
     db_session.add(delete_lock)
     db_session.commit()
 
@@ -1302,7 +1450,8 @@ def test_drafts_get_by_filters_base_resource_deleted(
             draft_stuff["abi"],
             None,
             # deleted base resource ID
-            queue_resource.resource_id,
+            base_resource.resource_id,
+            base_resource_type=EntityType.ENTRY_POINT,
         )
 
 
