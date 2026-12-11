@@ -30,11 +30,15 @@ import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any
 
 import httpx
 from lib.constants import BUILD_TAG, DIGEST, SERVICES, TAG, VERSION
 from lib.ghcr import RegistryError, Repository
+
+TAG_READBACK_TIMEOUT = 300
+TAG_READBACK_INTERVAL = 5
 
 
 class SignatureError(RegistryError):
@@ -300,6 +304,64 @@ def write_tag(repository: Repository, digest: str, tag: str) -> None:
         )
 
 
+def wait_for_tag(
+    repository: Repository, tag: str, digest: str, previous: str | None
+) -> dict[str, int | float]:
+    """Wait for a tag to resolve to the digest that was just written.
+
+    GHCR can acknowledge a write before readers see it. Reads of the pre-write
+    digest or a missing manifest may resolve within the polling deadline.
+    A different digest can indicate a competing write and fails immediately.
+
+    Args:
+        repository: Service repository containing the tag.
+        tag: Tag just written by Crane.
+        digest: Expected signed index digest.
+        previous: Digest observed before the write, or None for a missing tag.
+
+    Returns:
+        A dictionary containing ``elapsed_seconds`` since the write completed
+        and ``reads``, the number of tag resolution attempts.
+
+    Raises:
+        RegistryError: The deadline expires, the tag resolves to an unexpected
+            digest, or the registry response or index fails validation.
+        httpx.HTTPError: A tag or token request fails. A timeout at the
+            polling deadline is reported as a RegistryError.
+    """
+    started = monotonic()
+    deadline = started + TAG_READBACK_TIMEOUT
+    reads = 0
+    observed = "no manifest response"
+    image = f"{repository.image}:{tag}"
+    while monotonic() < deadline:
+        reads += 1
+        try:
+            actual = repository.existing_digest(tag, deadline=deadline)
+        except (TimeoutError, httpx.TimeoutException):
+            if monotonic() < deadline:
+                raise
+            break
+        now = monotonic()
+        observed = actual or "manifest missing"
+        if now >= deadline:
+            break
+        if actual == digest:
+            return {"elapsed_seconds": round(now - started, 3), "reads": reads}
+        if actual not in (None, previous):
+            raise RegistryError(
+                f"{image} resolves to {actual}, expected {digest} "
+                f"after {now - started:.3f}s and {reads} reads"
+            )
+        sleep(min(TAG_READBACK_INTERVAL, deadline - now))
+
+    raise RegistryError(
+        f"Timed out waiting for {image} to resolve to {digest} "
+        f"after {monotonic() - started:.3f}s and {reads} reads. "
+        f"Last observation: {observed}"
+    )
+
+
 def tag_image(
     repository: Repository,
     digest: str,
@@ -328,11 +390,14 @@ def tag_image(
         after a verified write, ``unchanged`` for an existing match, or
         ``would_tag`` for a proposed write. An existing conflicting non-numbered
         tag preserved by ``keep_existing`` reports ``kept`` and its ``existing_digest``.
+        A verified write includes ``readback`` with elapsed seconds since the
+        write completed and the number of attempts to resolve the updated tag.
 
     Raises:
         SignatureError: Verification fails for the source or destination.
-        RegistryError: A numbered tag conflicts, a digest or registry response
-            is invalid, or an external tool reports an operational error.
+        RegistryError: A numbered tag conflicts, readback expires or observes an
+            unexpected digest, registry or signature data is invalid, or an
+            external tool reports an operational error.
         httpx.HTTPError: A registry request fails.
         OSError: A required executable cannot be started.
         subprocess.TimeoutExpired: An external command exceeds its timeout.
@@ -340,8 +405,17 @@ def tag_image(
     repository.index(digest)
     verify(repository, digest, digest, public_key)
     previous = repository.existing_digest(tag)
-    result = {"service_image": repository.image, "tag": tag, "digest": digest}
+    result: dict[str, Any] = {
+        "service_image": repository.image,
+        "tag": tag,
+        "digest": digest,
+    }
     if previous == digest:
+        actual, _ = repository.index(tag)
+        if actual != digest:
+            raise RegistryError(
+                f"{repository.image}:{tag} resolves to {actual}, expected {digest}"
+            )
         action = "unchanged"
     elif previous is not None and BUILD_TAG.fullmatch(tag):
         raise RegistryError(
@@ -353,14 +427,10 @@ def tag_image(
         action = "would_tag"
     else:
         write_tag(repository, digest, tag)
+        result["readback"] = wait_for_tag(repository, tag, digest, previous)
         action = "tagged"
 
     if action != "would_tag":
-        actual, _ = repository.index(tag)
-        if actual != digest:
-            raise RegistryError(
-                f"{repository.image}:{tag} resolves to {actual}, expected {digest}"
-            )
         verify(repository, tag, digest, public_key)
     return {**result, "action": action}
 

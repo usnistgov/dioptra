@@ -81,6 +81,8 @@ Direct script invocations require Python 3.11 or later, uv 0.13.12 or later, and
 
 A refusal exits successfully with `result` set to `refused`. Invalid input, registry errors and signature verification failures produce a nonzero exit status. A failure during a write can leave some tags in place. Repeat the operation with the same digests and run start time to reuse the number and finish applying its tags. If another build of the same version has completed with a higher number, repairing the older build preserves the aliases of the higher build.
 
+After a successful write, the action checks the tag immediately. If GHCR still returns the previous digest or explicitly reports that the manifest is missing, the action checks again every five seconds for up to five minutes. The job log reports the read count and elapsed time. A timeout also reports the expected digest and the last observed state.
+
 ## Local checks
 
 Run the focused tests from the repository root. They substitute the registry CLI.
