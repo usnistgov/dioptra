@@ -483,13 +483,77 @@ class TagDestination:
         ]
 
 
+class ReadbackClock:
+    """Simulate elapsed time for tag polling and registry requests.
+
+    Attributes:
+        elapsed: Simulated time in seconds since the test started.
+        waits: Requested polling delays in seconds, in order.
+    """
+
+    def __init__(self) -> None:
+        """Initialize the simulated clock at zero."""
+        self.elapsed = 0.0
+        self.waits: list[float] = []
+
+    def monotonic(self) -> float:
+        """Read the simulated monotonic clock.
+
+        Returns:
+            The simulated time in seconds since the test started.
+        """
+        return self.elapsed
+
+    def sleep(self, seconds: float) -> None:
+        """Record a polling delay and advance the clock.
+
+        Args:
+            seconds: Delay requested by the polling loop.
+        """
+        self.waits.append(seconds)
+        self.elapsed += seconds
+
+
+@pytest.fixture
+def readback_clock(
+    registry_cli: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> ReadbackClock:
+    """Give polling and request timeouts a common test clock.
+
+    Args:
+        registry_cli: Loaded registry CLI sharing the repository module under test.
+        monkeypatch: Fixture that restores the real clock and sleep after the test.
+
+    Returns:
+        The clock used by the CLI and the repository's timeout calculation.
+    """
+    clock = ReadbackClock()
+    ghcr = importlib.import_module(registry_cli.Repository.__module__)
+    monkeypatch.setattr(registry_cli, "monotonic", clock.monotonic)
+    monkeypatch.setattr(registry_cli, "sleep", clock.sleep)
+    monkeypatch.setattr(ghcr, "monotonic", clock.monotonic)
+    return clock
+
+
 def test_tag_dry_run(
     public_key: Path,
     invoke: Invoke,
     monkeypatch: pytest.MonkeyPatch,
     tool_directory: Path,
+    readback_clock: ReadbackClock,
 ) -> None:
-    """A preview needs a verified source and can run without write credentials."""
+    """Preview a tag write without requesting write credentials or readback.
+
+    A missing destination needs a proposed change. The preview verifies the
+    source and reports that change without writing or waiting for visibility.
+
+    Args:
+        public_key: Trusted key used to check the source image.
+        invoke: Registry CLI with substituted registry and tool calls.
+        monkeypatch: Fixture for removing the Docker configuration from the environment.
+        tool_directory: Test executables, with Crane removed for this preview.
+        readback_clock: Clock used to detect attempts to wait for readback.
+    """
     (tool_directory / "crane").unlink()
     monkeypatch.delenv("DOCKER_CONFIG", raising=False)
     destination = TagDestination(public_key)
@@ -500,10 +564,22 @@ def test_tag_dry_run(
     assert report["action"] == "would_tag"
     assert destination.writes == 0 and destination.content is None
     assert destination.verified == [f"{IMAGE}@{destination.digest}"]
+    assert "readback" not in report and not readback_clock.waits
 
 
-def test_tag_and_retry(public_key: Path, invoke: Invoke) -> None:
-    """A retry must verify the existing tag without rewriting the signed index."""
+def test_tag_and_retry(
+    public_key: Path, invoke: Invoke, readback_clock: ReadbackClock
+) -> None:
+    """Verify a matching existing tag without rewriting it on retry.
+
+    The first attempt sees the new digest immediately and reports one read.
+    The retry verifies the existing tag and completes without a write or wait.
+
+    Args:
+        public_key: Trusted key used to verify the signed index.
+        invoke: Registry CLI with substituted registry and tool calls.
+        readback_clock: Clock used to detect attempts to wait for readback.
+    """
     destination = TagDestination(public_key)
     for action in ["tagged", "unchanged"]:
         destination.verified.clear()
@@ -518,6 +594,91 @@ def test_tag_and_retry(public_key: Path, invoke: Invoke) -> None:
             f"{IMAGE}:{destination.tag}",
         ]
         assert destination.writes == 1
+        if action == "tagged":
+            assert report["readback"] == {"elapsed_seconds": 0, "reads": 1}
+        else:
+            assert "readback" not in report
+    assert not readback_clock.waits
+
+
+@pytest.mark.parametrize("already_present", [True, False])
+def test_tag_becomes_visible_after_write(
+    public_key: Path,
+    invoke: Invoke,
+    readback_clock: ReadbackClock,
+    already_present: bool,
+) -> None:
+    """Accept a signed tag whose readback is delayed after one write.
+
+    Simulated registry reads report either the old digest or a missing
+    manifest before the expected digest appears. Completion waits for that
+    digest, verifies its signature and reports how long it took to appear.
+
+    Args:
+        public_key: Trusted key used to verify the signed index.
+        invoke: Registry CLI with substituted registry and tool calls.
+        readback_clock: Clock used to advance and measure the polling delays.
+        already_present: Whether the destination had a digest before the write.
+    """
+    destination = TagDestination(public_key, "1.2.4")
+    previous = index("old") if already_present else None
+    destination.content = previous
+    readbacks = iter((previous, previous, destination.source))
+
+    def read(request: httpx.Request) -> httpx.Response:
+        if destination.writes and request.url.path.endswith("/1.2.4"):
+            destination.content = next(readbacks)
+        return destination.response(request)
+
+    status, report = invoke(destination.args, read, destination.command)
+    assert status == 0 and report["action"] == "tagged"
+    assert destination.writes == 1
+    assert report["readback"] == {"elapsed_seconds": 10, "reads": 3}
+    assert readback_clock.waits == [5, 5]
+    assert destination.verified == [f"{IMAGE}@{destination.digest}", f"{IMAGE}:1.2.4"]
+
+
+def test_tag_readback_deadline_includes_request_time(
+    public_key: Path, invoke: Invoke, readback_clock: ReadbackClock
+) -> None:
+    """Include registry request time in the tag readback deadline.
+
+    The simulated registry keeps serving the previous digest, and each
+    request consumes part of the polling budget. Completion shortens the
+    final wait, reports the stale digest and fails without writing again.
+
+    Args:
+        public_key: Trusted key used to verify the signed index.
+        invoke: Registry CLI with substituted registry and tool calls.
+        readback_clock: Clock used to simulate request time and polling delays.
+    """
+    destination = TagDestination(public_key, "1.2.4")
+    previous = index("old")
+    destination.content = previous
+    timeouts = []
+
+    def read(request: httpx.Request) -> httpx.Response:
+        if destination.writes and request.url.path.endswith("/1.2.4"):
+            remaining = 300 - readback_clock.elapsed
+            timeout = request.extensions["timeout"]["read"]
+            assert timeout == min(30, remaining)
+            timeouts.append(timeout)
+            readback_clock.elapsed += 2
+            destination.content = previous
+        return destination.response(request)
+
+    status, report = invoke(destination.args, read, destination.command)
+    assert status == 1
+    assert (
+        f"Timed out waiting for {IMAGE}:1.2.4 to resolve to {destination.digest}"
+        in report["error"]
+    )
+    assert f"after 300.000s and {len(timeouts)} reads" in report["error"]
+    assert f"Last observation: {digest(previous)}" in report["error"]
+    assert len(timeouts) > 1 and timeouts[-1] == 6
+    assert readback_clock.waits[-1] == 4 and readback_clock.elapsed == 300
+    assert destination.writes == 1
+    assert destination.verified == [f"{IMAGE}@{destination.digest}"]
 
 
 @pytest.mark.parametrize("tag,expected_status", [("1.2.4-build1", 1), ("1.2.4", 0)])
@@ -592,9 +753,20 @@ def test_keep_existing_tag(
 
 @pytest.mark.parametrize("problem", ["changed", "unverifiable", "disappeared"])
 def test_tag_requires_verified_destination(
-    public_key: Path, invoke: Invoke, problem: str
+    public_key: Path, invoke: Invoke, readback_clock: ReadbackClock, problem: str
 ) -> None:
-    """A reported write requires a matching, signed destination on readback."""
+    """Require matching, signed evidence after reporting a successful write.
+
+    Inject a different digest, a missing manifest or an unverifiable tag.
+    Only the missing manifest waits for the deadline. Each scenario fails
+    after one write because the destination cannot be verified.
+
+    Args:
+        public_key: Trusted key used to verify the signed index.
+        invoke: Registry CLI with substituted registry and tool calls.
+        readback_clock: Clock used to observe whether readback waits.
+        problem: Registry or signature failure injected after the write.
+    """
     destination = TagDestination(public_key)
 
     def inconsistent_registry(args: list[str]) -> tuple[int, str]:
@@ -612,6 +784,11 @@ def test_tag_requires_verified_destination(
     )
     assert status == 1 and report["error"]
     assert destination.writes == 1
+    if problem == "disappeared":
+        assert "Last observation: manifest missing" in report["error"]
+        assert readback_clock.elapsed == 300
+    else:
+        assert not readback_clock.waits
 
 
 def test_refuse_unsigned_source(public_key: Path, invoke: Invoke) -> None:

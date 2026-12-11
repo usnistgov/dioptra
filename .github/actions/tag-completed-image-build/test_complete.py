@@ -433,6 +433,32 @@ def test_step_outputs(
     assert json.loads(capsys.readouterr().out) == expected
 
 
+def test_applied_tag_reports_readback_timing(
+    completion: ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Expose successful readback timing in the completion job log.
+
+    The substituted registry reports a write that needed three reads. The
+    completion output includes the tag, digest, elapsed time and read count
+    so maintainers can measure visibility delays in successful runs.
+
+    Args:
+        completion: Loaded completion action script.
+        capsys: Fixture for the completion output.
+    """
+    digest = DIGESTS["nginx"]
+
+    def registry(*args: str) -> dict[str, Any]:
+        assert args[:4] == ("tag", "nginx", digest, VERSION)
+        return {"action": "tagged", "readback": {"elapsed_seconds": 10.2, "reads": 3}}
+
+    completion.apply_tags(registry, {"nginx": digest}, [VERSION], KEY, False)
+
+    assert capsys.readouterr().err == (
+        f"nginx:{VERSION} tagged {digest} (readback in 10.200s after 3 reads)\n"
+    )
+
+
 def test_cli_forwards_owner(
     completion: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
