@@ -4,6 +4,28 @@
   "source": "https://github.com/usnistgov/dioptra",
   "versions": [
     {
+      "version": "1.3.0dev2",
+      "maintained": false,
+      "superseded_by": null,
+      "latest_build": 1,
+      "builds": {
+        "1": {
+          "tag": "1.3.0dev2-build1",
+          "revision": "d938443bb32e05dc4ee422081a3908a632c011ea",
+          "created": "2026-12-11T17:47:28Z",
+          "images": {
+            "mlflow-tracking": "ghcr.io/usnistgov/dioptra/mlflow-tracking@sha256:14880d15f9dbe93d0ca579f01465b199a074262d702cfb121486f213f510fccc",
+            "nginx": "ghcr.io/usnistgov/dioptra/nginx@sha256:ab569b3a80a7a865e4f04d262c7f788a73df7f01ffcbba6f8d5c0d0e1dd4c05a",
+            "pytorch-cpu": "ghcr.io/usnistgov/dioptra/pytorch-cpu@sha256:62f8e57e122d17c31d5de52b1cda4a98c1011b5207567ca2754f4ffad97ccc75",
+            "pytorch-gpu": "ghcr.io/usnistgov/dioptra/pytorch-gpu@sha256:5a9c67470e77c407237b7b60406a15cfafb2e967509da1fdce2b2a2bbb687e13",
+            "restapi": "ghcr.io/usnistgov/dioptra/restapi@sha256:949e2a930e47fe65bdb06542dedfde1c8738850af729b12264d6bf88b3e9a0ed",
+            "tensorflow2-cpu": "ghcr.io/usnistgov/dioptra/tensorflow2-cpu@sha256:230dc32b644c88d0722db956860b5f23fc0c444cd1bea1bd238909fb6cd9817e",
+            "tensorflow2-gpu": "ghcr.io/usnistgov/dioptra/tensorflow2-gpu@sha256:49a17b92261fd490862a81597680a662a99a7e24b74ae3e7139fb8b0b3c857c2"
+          }
+        }
+      }
+    },
+    {
       "version": "1.3.0dev1",
       "maintained": false,
       "superseded_by": null,
