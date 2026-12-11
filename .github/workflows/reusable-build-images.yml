@@ -1,0 +1,206 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+
+# Runs only when called by another workflow. Builds, pushes and signs Dioptra service images.
+# Callers: branch-images.yml, maintenance-images.yml, release.yml.
+# Callers must grant actions: read, contents: read and packages: write.
+name: Build and sign service images
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit or tag of the image source.
+        type: string
+        required: true
+      overlay-ref:
+        description: Commit supplying the Dockerfiles and lockfile for a maintenance build.
+        type: string
+        default: ""
+      version-label:
+        description: OCI image version label.
+        type: string
+        required: true
+      tags:
+        description: Newline-separated index tags. Empty publishes the indexes by digest.
+        type: string
+        default: ""
+      sha-tag:
+        description: Full commit SHA tag to apply if absent.
+        type: string
+        default: ""
+      public-key:
+        description: PEM content of the trusted signing public key.
+        type: string
+        required: true
+      documentation-url:
+        description: Documentation site URL for the OCI image label.
+        type: string
+        default: ""
+    secrets:
+      DIOPTRA_PRIVATE_KEY:
+        required: true
+    outputs:
+      digests:
+        description: JSON mapping service names to their signed index digests.
+        value: ${{ jobs.collect.outputs.digests }}
+      created:
+        description: Run attempt start time used as the OCI image creation label.
+        value: ${{ jobs.collect.outputs.created }}
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      created: ${{ steps.started.outputs.created }}
+    steps:
+      - name: Read the workflow run start time
+        id: started
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v gh >/dev/null || { echo "::error::GitHub CLI (gh) is required on PATH."; exit 1; }
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq '.run_started_at // empty')
+          if [[ -z "$created" ]]; then
+            echo "::error::GitHub did not report a start time for the current run attempt."
+            exit 1
+          fi
+          printf 'created=%s\n' "$created" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Match SERVICES in .github/scripts/lib/constants.py. The completion step
+        # rejects a digest set whose services differ from that list.
+        service: &services
+          - nginx
+          - mlflow-tracking
+          - restapi
+          - pytorch-cpu
+          - tensorflow2-cpu
+          - pytorch-gpu
+          - tensorflow2-gpu
+        platform:
+          - linux/amd64
+          - linux/arm64
+        exclude:
+          # GPU images are only built for amd64.
+          - platform: linux/arm64
+            service: pytorch-gpu
+          - platform: linux/arm64
+            service: tensorflow2-gpu
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the platform image
+        uses: ./.github/actions/build-platform-image
+        with:
+          service: ${{ matrix.service }}
+          platform: ${{ matrix.platform }}
+          ref: ${{ inputs.ref }}
+          overlay-ref: ${{ inputs.overlay-ref }}
+          version-label: ${{ inputs.version-label }}
+          created: ${{ needs.prepare.outputs.created }}
+          documentation-url: ${{ inputs.documentation-url }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: *services
+    concurrency:
+      group: image-sha-tag-${{ matrix.service }}-${{ inputs.sha-tag || github.run_id }}
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the signed service index
+        uses: ./.github/actions/publish-image-index
+        with:
+          service: ${{ matrix.service }}
+          tags: ${{ inputs.tags }}
+          sha-tag: ${{ inputs.sha-tag }}
+          public-key: ${{ inputs.public-key }}
+          private-key: ${{ secrets.DIOPTRA_PRIVATE_KEY }}
+
+  collect:
+    needs: [prepare, publish]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      digests: ${{ steps.digests.outputs.digests }}
+      created: ${{ needs.prepare.outputs.created }}
+    steps:
+      - name: Download signed index digests
+        uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/index-digests
+          pattern: index-digest-*
+          merge-multiple: true
+
+      - name: Collect signed index digests
+        id: digests
+        shell: bash
+        run: |
+          command -v jq >/dev/null || { echo "::error::jq is required on PATH."; exit 1; }
+          digests=$(jq -cs add "$RUNNER_TEMP"/index-digests/*.json)
+          printf 'digests=%s\n' "$digests" >> "$GITHUB_OUTPUT"

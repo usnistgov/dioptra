@@ -187,7 +187,7 @@ Open a pull request from `release-<version>` into `main` titled `Release Dioptra
 
 ## Step 6: Wait for the Checks
 
-Wait for all release branch and pull request checks to pass (`Tox tests`, `Sphinx documentation`, `Docker images`, `Frontend Playwright e2e`, and `Frontend checks`). See [Release review and adoption](release-workflow-reference.md#release-review-and-main-adoption) for details on the triggered workflows.
+Wait for all release branch and pull request checks to pass (`Tox tests`, `Sphinx documentation`, `Branch and pull request images`, `Frontend Playwright e2e`, and `Frontend checks`). See [Release review and adoption](release-workflow-reference.md#release-review-and-main-adoption) for details on the triggered workflows.
 
 <a id="step-6-update-main"></a>
 
@@ -202,6 +202,8 @@ git merge --ff-only "origin/$RELEASE_BRANCH"
 git push origin main
 ```
 
+Pushing `main` starts the release run covered in [How to Create a Release](how-to-create-a-release.md).
+
 If `origin/main` has advanced while the PR was open, do not force-push `main`. Instead, set `MAIN_BASE` to the new `origin/main` tip and merge it into the release branch. If that merge changes dependency declarations in `pyproject.toml` or `uv.lock`, repeat the lockfile handling in Step 3 and commit the result. Then recreate the pull request branch and wait for the PR checks to pass again:
 
 ```sh
@@ -214,7 +216,7 @@ git push --force-with-lease origin "$PR_BRANCH:$RELEASE_BRANCH"
 
 ## After Merging
 
-Verify that GitHub marks the release pull request as **Merged** and wait for the push checks on `main` to pass. Then follow [How to Create a Release](how-to-create-a-release.md) to tag and publish the release.
+Verify that GitHub marks the release pull request as **Merged** and wait for the push checks on `main` to pass.
 
 After publication is verified:
 

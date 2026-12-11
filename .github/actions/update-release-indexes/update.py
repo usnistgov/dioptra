@@ -24,12 +24,14 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -49,10 +51,7 @@ from release_index import (
     utc_timestamp,
 )
 
-HOSTS = {
-    "nist": "https://pages.nist.gov/dioptra/release-indexes",
-    "github": "https://github.com/usnistgov/dioptra/releases/download/release-indexes",
-}
+Registry = Callable[..., dict[str, Any]]
 OCI = "org.opencontainers.image."
 
 
@@ -71,12 +70,16 @@ class PublishedFile:
     unavailable: bool = False
 
 
-def _registry(registry_script: Path, *arguments: str) -> dict[str, Any]:
+def _registry(
+    registry_script: Path, owner: str, command: str, *arguments: str
+) -> dict[str, Any]:
     """Invoke the shared registry CLI, preserving its diagnostics on failure.
 
     Args:
         registry_script: Path to the registry CLI supplied by the caller.
-        *arguments: The registry subcommand followed by its individual arguments.
+        owner: GitHub login that owns the image repositories.
+        command: Registry subcommand.
+        *arguments: Arguments to pass to the registry subcommand.
 
     Returns:
         The JSON object written to standard output by the command.
@@ -86,21 +89,31 @@ def _registry(registry_script: Path, *arguments: str) -> dict[str, Any]:
         OSError: The subprocess cannot start.
     """
     result = subprocess.run(
-        ["uv", "run", "--script", str(registry_script), *arguments],
+        [
+            "uv",
+            "run",
+            "--script",
+            str(registry_script),
+            command,
+            "--owner",
+            owner,
+            *arguments,
+        ],
         text=True,
         capture_output=True,
     )
     if result.returncode:
-        raise ValueError(f"registry {arguments[0]} failed: {result.stderr.strip()}")
+        raise ValueError(f"registry {command} failed: {result.stderr.strip()}")
     report = json.loads(result.stdout)
     if not isinstance(report, dict):
-        raise ValueError(f"Expected an object from registry {arguments[0]}")
+        raise ValueError(f"Expected an object from registry {command}")
     return report
 
 
 def _published(
     client: httpx.Client,
-    host: str,
+    base_url: str,
+    source: str,
     channel: Channel,
     repositories: dict[str, str],
     full_rebuild: bool,
@@ -109,7 +122,8 @@ def _published(
 
     Args:
         client: HTTP client configured to follow release asset redirects.
-        host: Publication host name from HOSTS.
+        base_url: URL of the directory containing the published files.
+        source: Expected GitHub repository URL in the index.
         channel: Release channel to download.
         repositories: Service repositories returned by the registry CLI.
         full_rebuild: Allow a registry-only recovery when this copy is unreadable.
@@ -120,13 +134,13 @@ def _published(
     Raises:
         ValueError: An ordinary update cannot read or validate the file.
     """
-    url = f"{HOSTS[host]}/{channel}.json"
+    url = f"{base_url}/{channel}.json"
     try:
         response = client.get(url)
         if response.status_code == 404:
             return PublishedFile(None, {})
         response.raise_for_status()
-        document, records = read_index(response.content, channel, repositories)
+        document, records = read_index(response.content, channel, repositories, source)
         return PublishedFile(document, records)
     except (httpx.HTTPError, ValueError) as error:
         if not full_rebuild:
@@ -136,12 +150,12 @@ def _published(
 
 
 def _platform_labels(
-    registry_script: Path, digests: dict[str, str]
+    registry: Registry, digests: dict[str, str]
 ) -> Iterator[tuple[str, dict[str, str]]]:
     """Read platform configurations through the verified index digests.
 
     Args:
-        registry_script: CLI providing the labels command.
+        registry: Callable providing the registry labels command.
         digests: Index digest returned by classification for each service.
 
     Yields:
@@ -156,7 +170,7 @@ def _platform_labels(
     for service, digest in digests.items():
         if not DIGEST.fullmatch(digest):
             raise ValueError(f"Invalid index digest for {service}: {digest!r}")
-        report = _registry(registry_script, "labels", service, digest)
+        report = registry("labels", service, digest)
         if report["digest"] != digest or not report["platforms"]:
             raise ValueError(f"Expected platform labels for {service}@{digest}")
         for platform in report["platforms"]:
@@ -164,12 +178,12 @@ def _platform_labels(
 
 
 def _build_metadata(
-    registry_script: Path, digests: dict[str, str], version: str
+    registry: Registry, digests: dict[str, str], version: str
 ) -> tuple[str, str]:
     """Derive the shared revision and latest creation time across all platforms.
 
     Args:
-        registry_script: CLI used to read the platform labels.
+        registry: Callable providing the registry labels command.
         digests: Verified service index digests.
         version: Package version from the numbered registry tag.
 
@@ -184,7 +198,7 @@ def _build_metadata(
     """
     revision = None
     times = []
-    for location, labels in _platform_labels(registry_script, digests):
+    for location, labels in _platform_labels(registry, digests):
         if labels[OCI + "version"] != version:
             raise ValueError(f"Expected version {version} on {location}")
         current_revision = labels[OCI + "revision"]
@@ -204,12 +218,12 @@ def _build_metadata(
 
 
 def _verified_build(
-    registry_script: Path, key: BuildKey, repositories: dict[str, str], public_key: Path
+    registry: Registry, key: BuildKey, repositories: dict[str, str], public_key: Path
 ) -> CompletedBuild | None:
     """Admit a build only after signature and platform metadata checks.
 
     Args:
-        registry_script: CLI providing classification and platform labels.
+        registry: Callable providing registry classification and platform labels.
         key: Package version and build number found in the inventory.
         repositories: Service names and repository names from the same scan.
         public_key: Key selected by the caller for signature verification.
@@ -223,8 +237,7 @@ def _verified_build(
         OSError: The registry subprocess cannot start.
         KeyError: A required field is missing in the registry CLI response.
     """
-    report = _registry(
-        registry_script,
+    report = registry(
         "classify",
         key.version,
         "--build",
@@ -251,7 +264,7 @@ def _verified_build(
     digests = classification["digests"]
     if digests.keys() != repositories.keys():
         raise ValueError(f"Missing or unexpected service digests for {tag}")
-    revision, created = _build_metadata(registry_script, digests, key.version)
+    revision, created = _build_metadata(registry, digests, key.version)
     images = {
         service: f"{repositories[service]}@{digest}"
         for service, digest in digests.items()
@@ -328,16 +341,23 @@ def _host_difference(
 
 
 def generate(
-    client: httpx.Client, registry_script: Path, public_key: Path, full_rebuild: bool
+    client: httpx.Client,
+    registry: Registry,
+    public_key: Path,
+    full_rebuild: bool,
+    source: str,
+    site_url: str | None,
 ) -> tuple[dict[Channel, ReleaseIndex], dict[str, dict[str, Any]]]:
     """Generate both indexes and determine the differences for each host.
 
     Args:
         client: Anonymous HTTP client configured to follow download redirects.
-        registry_script: CLI providing list-tags, classify and labels JSON results.
+        registry: Callable providing list-tags, classify and labels JSON results.
         public_key: Caller-selected public key for verifying new numbered builds.
         full_rebuild: Reconstruct every build from the registry. Published files
             serve only for comparison in this mode.
+        source: GitHub repository URL used in the index and to find release assets.
+        site_url: Base URL of the documentation site, or None to skip its indexes.
 
     Returns:
         Documents keyed by channel and differences keyed by host and channel.
@@ -348,24 +368,29 @@ def generate(
         OSError: A registry subprocess cannot start.
         KeyError: A registry response omits a required field.
     """
-    inventory = _registry(registry_script, "list-tags")
+    inventory = registry("list-tags")
     repositories = inventory["repositories"]
     candidates = _discovered_builds(inventory)
     records: Records = {}
     published = {}
-    for host in HOSTS:
+    hosts = {"release": f"{source}/releases/download/release-indexes"}
+    if site_url is not None:
+        hosts["site"] = f"{site_url}/release-indexes"
+    for host, base_url in hosts.items():
         for channel in CHANNELS:
-            previous = _published(client, host, channel, repositories, full_rebuild)
+            previous = _published(
+                client, base_url, source, channel, repositories, full_rebuild
+            )
             published[host, channel] = previous
             if not full_rebuild:
                 merge_records(records, previous.records)
 
     for key in sorted(candidates - records.keys()):
-        build = _verified_build(registry_script, key, repositories, public_key)
+        build = _verified_build(registry, key, repositories, public_key)
         if build is not None:
             records[key] = build
 
-    indexes = {channel: make_index(channel, records) for channel in CHANNELS}
+    indexes = {channel: make_index(channel, records, source) for channel in CHANNELS}
     differences: dict[str, dict[str, Any]] = {}
     for (host, channel), previous in published.items():
         differences.setdefault(host, {})[channel] = _host_difference(
@@ -439,13 +464,61 @@ def _report(output_dir: Path, differences: dict[str, dict[str, Any]]) -> None:
         OSError: The GitHub Actions output file cannot be written.
     """
     paths = {channel: str(output_dir / f"{channel}.json") for channel in CHANNELS}
+    hosts = {host: differences.get(host, "") for host in ("site", "release")}
     if output_file := os.getenv("GITHUB_OUTPUT"):
         with Path(output_file).open("a", encoding="utf-8") as stream:
             for channel, path in paths.items():
                 print(f"{channel}-file={path}", file=stream)
-            for host, result in differences.items():
-                print(f"{host}-status={json.dumps(result)}", file=stream)
-    print(json.dumps({"files": paths, "hosts": differences}, indent=2))
+            for host, result in hosts.items():
+                value = json.dumps(result) if result else ""
+                print(f"{host}-status={value}", file=stream)
+    print(json.dumps({"files": paths, "hosts": hosts}, indent=2))
+
+
+def _repository_source(value: str) -> str:
+    """Build the GitHub source URL from a repository name.
+
+    Args:
+        value: GitHub repository in OWNER/NAME form.
+
+    Returns:
+        The repository URL used in release indexes and downloads.
+
+    Raises:
+        argparse.ArgumentTypeError: The value does not name a GitHub repository.
+    """
+    repository = re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]+", value)
+    if repository is None or value.endswith(("/.", "/..")):
+        raise argparse.ArgumentTypeError(
+            "expected a GitHub repository in OWNER/NAME form"
+        )
+    return f"https://github.com/{value}"
+
+
+def _site_base_url(value: str) -> str:
+    """Validate and normalize a documentation site URL.
+
+    Args:
+        value: HTTPS base URL of the documentation site.
+
+    Returns:
+        The base URL with trailing slashes removed.
+
+    Raises:
+        argparse.ArgumentTypeError: The value is not an HTTPS base URL.
+    """
+    try:
+        url = httpx.URL(value)
+    except httpx.InvalidURL as error:
+        raise argparse.ArgumentTypeError("expected an HTTPS site base URL") from error
+    if (
+        url.scheme != "https"
+        or not url.host
+        or url.userinfo
+        or any(character.isspace() or character in "?#" for character in value)
+    ):
+        raise argparse.ArgumentTypeError("expected an HTTPS site base URL")
+    return str(url).rstrip("/")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -492,6 +565,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=False,
         help="derive all build records from the registry",
     )
+    parser.add_argument(
+        "--owner", required=True, help="GitHub owner of the image repositories"
+    )
+    parser.add_argument(
+        "--repository",
+        dest="source",
+        type=_repository_source,
+        required=True,
+        metavar="OWNER/NAME",
+        help="GitHub repository for the release assets and index source",
+    )
+    parser.add_argument(
+        "--site-url", type=_site_base_url, help="HTTPS documentation site base URL"
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -510,7 +597,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ValueError("Output paths must fit on one GitHub Actions output line")
         with httpx.Client(follow_redirects=True, timeout=30) as client:
             indexes, differences = generate(
-                client, registry_script, args.public_key, args.full_rebuild
+                client,
+                partial(_registry, registry_script, args.owner),
+                args.public_key,
+                args.full_rebuild,
+                source=args.source,
+                site_url=args.site_url,
             )
         if not args.dry_run:
             _save(indexes, output_dir)

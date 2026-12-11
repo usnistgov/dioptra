@@ -56,15 +56,11 @@ jobs:
           python-version: "3.11"
           enable-cache: false
 
-      - uses: sigstore/cosign-installer@v4.1.4
-        with:
-          cosign-release: v3.1.6
+      - uses: ./.github/actions/setup-cosign
 
       - name: Install crane
         if: ${{ !inputs.dry_run }}
-        run: |
-          GOBIN="$RUNNER_TEMP/crane-bin" go install github.com/google/go-containerregistry/cmd/crane@v0.20.7
-          echo "$RUNNER_TEMP/crane-bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/setup-crane
 
       - name: Log in to GHCR
         if: ${{ !inputs.dry_run }}
@@ -79,12 +75,21 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           DIGESTS: ${{ inputs.digests }}
+          OWNER: ${{ github.repository_owner }}
+          DIOPTRA_PUBLIC_KEY: ${{ vars.DIOPTRA_PUBLIC_KEY }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          if [[ -z "$DIOPTRA_PUBLIC_KEY" ]]; then
+            echo "::error::The DIOPTRA_PUBLIC_KEY repository variable is required."
+            exit 1
+          fi
+          key_file=$(mktemp "$RUNNER_TEMP/dioptra-public-key.XXXXXX")
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s' "$DIOPTRA_PUBLIC_KEY" > "$key_file"
           options=()
           if [[ "$DRY_RUN" == false ]]; then
             options+=(--apply)
           fi
           uv run --no-project --script .github/scripts/import_historical_build.py \
-            --registry-script .github/scripts/registry.py --public-key keys/dioptra.pub \
+            --registry-script .github/scripts/registry.py --owner "$OWNER" --public-key "$key_file" \
             --version "$VERSION" --digests "$DIGESTS" "${options[@]}"

@@ -6,7 +6,7 @@ Verify the seven service images for a historical Dioptra release and preview or 
 
 ```text
 uv run --no-project --script .github/scripts/import_historical_build.py \
-  --version VERSION --digests JSON --registry-script PATH --public-key PATH [--apply]
+  --version VERSION --digests JSON --registry-script PATH --owner OWNER --public-key PATH [--apply]
 ```
 
 Run the command from the Dioptra repository root. Uppercase words stand for caller-supplied values. Square brackets mark the optional switch.
@@ -33,6 +33,10 @@ Required. Pass a JSON object with one entry for each of the seven [service names
 
 Required. Path to the [registry command](registry-reference.md) used to inspect, verify, and tag the images. From the repository root, use `.github/scripts/registry.py`.
 
+### --owner OWNER
+
+Required. GitHub login of the account that owns the image repositories. The importer passes this value to the registry CLI for all operations.
+
 ### --public-key PATH
 
 Required. Path to the trusted public key for verifying Dioptra image signatures. From the repository root, use `keys/dioptra.pub`.
@@ -52,7 +56,7 @@ Preview the import for `1.2.4` using the seven expected index digests saved as a
 ```bash
 uv run --no-project --script .github/scripts/import_historical_build.py \
   --version 1.2.4 --digests "$(cat release-digests.json)" \
-  --registry-script .github/scripts/registry.py --public-key keys/dioptra.pub
+  --registry-script .github/scripts/registry.py --owner usnistgov --public-key keys/dioptra.pub
 ```
 
 ## Output and Exit Status

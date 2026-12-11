@@ -20,8 +20,20 @@ inputs:
   output-dir:
     description: Directory for stable.json and development.json, relative to the workspace or absolute.
     required: true
+  owner:
+    description: GitHub owner of the image repositories in GHCR.
+    required: false
+    default: ${{ github.repository_owner }}
+  repository:
+    description: GitHub repository in OWNER/NAME form for the release assets and index source.
+    required: false
+    default: ${{ github.repository }}
+  site-url:
+    description: HTTPS base URL of the documentation site. Omit to skip comparison with the site.
+    required: false
+    default: ""
   public-key:
-    description: Path to the public key trusted to verify Dioptra's service images.
+    description: PEM content of the public key trusted to verify the service images.
     required: true
   dry-run:
     description: Report intended files and host differences without writing the index files.
@@ -38,12 +50,12 @@ outputs:
   development-file:
     description: Absolute path to the development release index.
     value: ${{ steps.generate.outputs.development-file }}
-  nist-status:
-    description: JSON comparison of each NIST file, including the missing build tags.
-    value: ${{ steps.generate.outputs.nist-status }}
-  github-status:
+  site-status:
+    description: JSON comparison of each documentation site file, or an empty string when site-url is omitted.
+    value: ${{ steps.generate.outputs.site-status }}
+  release-status:
     description: JSON comparison of each GitHub Release asset, including the missing build tags.
-    value: ${{ steps.generate.outputs.github-status }}
+    value: ${{ steps.generate.outputs.release-status }}
 runs:
   using: composite
   steps:
@@ -53,20 +65,33 @@ runs:
         python-version: "3.11"
         enable-cache: "false"
     - name: Install Cosign
-      uses: sigstore/cosign-installer@v4.1.4
-      with:
-        cosign-release: v3.1.6
+      uses: ./.github/actions/setup-cosign
     - name: Generate release indexes
       id: generate
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
         OUTPUT_DIR: ${{ inputs.output-dir }}
+        OWNER: ${{ inputs.owner }}
+        REPOSITORY: ${{ inputs.repository }}
+        SITE_URL: ${{ inputs.site-url }}
         PUBLIC_KEY: ${{ inputs.public-key }}
         DRY_RUN: ${{ inputs.dry-run }}
         FULL_REBUILD: ${{ inputs.full-rebuild }}
       run: |
+        if [[ -z "$PUBLIC_KEY" ]]; then
+          echo "::error::The public-key input is required."
+          exit 1
+        fi
+        key_file=$(mktemp "$RUNNER_TEMP/dioptra-public-key.XXXXXX")
+        trap 'rm -f -- "$key_file"' EXIT
+        printf '%s' "$PUBLIC_KEY" > "$key_file"
+        options=()
+        if [[ -n "$SITE_URL" ]]; then
+          options+=(--site-url "$SITE_URL")
+        fi
         uv run --no-project --script "$ACTION_PATH/update.py" \
           --registry-script "$GITHUB_WORKSPACE/.github/scripts/registry.py" \
-          --output-dir "$OUTPUT_DIR" --public-key "$PUBLIC_KEY" \
-          --dry-run "$DRY_RUN" --full-rebuild "$FULL_REBUILD"
+          --owner "$OWNER" --repository "$REPOSITORY" --output-dir "$OUTPUT_DIR" \
+          --public-key "$key_file" \
+          --dry-run "$DRY_RUN" --full-rebuild "$FULL_REBUILD" "${options[@]}"

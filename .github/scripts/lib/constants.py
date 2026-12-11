@@ -20,7 +20,6 @@ import re
 
 # GHCR repositories and API endpoints
 REGISTRY_HOST = "ghcr.io"
-REPOSITORY_PREFIX = "usnistgov/dioptra"
 
 SERVICES = (
     "nginx",

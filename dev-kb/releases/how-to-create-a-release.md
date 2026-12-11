@@ -1,93 +1,65 @@
 # How to Create a Release
 
-Use this guide to trigger a versioned release by creating and pushing an annotated Git tag. For background on Dioptra's versioning model, see [About Versioned Releases](about-versioned-releases.md). For details on the publishing workflows, see the [workflow and metadata reference](release-workflow-reference.md).
-
-> [!NOTE]
-> Tagging is currently performed manually after a release commit is adopted on `main` or `dev`, and the image workflow publishes version tags without `-buildN` suffixes or completed-build records. Update this guide when the tagging, numbered-build, and completed-build rows of the [implementation status](release-policy-implementation-status.md) apply now.
+Use this guide to follow the release that starts when a newer version is adopted on `main` or `dev`, recover a failed job, and verify the published package and images.
 
 -   [Prerequisites](#prerequisites)
--   [Step 1: Verify Readiness](#step-1-verify-readiness)
--   [Step 2: Create and Push the Tag](#step-2-create-and-push-the-tag)
--   [Step 3: Monitor the Workflows](#step-3-monitor-the-workflows)
--   [Step 4: Verify Published Artifacts](#step-4-verify-published-artifacts)
+-   [Step 1: Find the Release Run](#step-1-find-the-release-run)
+-   [Step 2: Check the Release Jobs](#step-2-check-the-release-jobs)
+-   [Step 3: Verify Published Artifacts](#step-3-verify-published-artifacts)
     -   [Python Package](#python-package)
     -   [Docker Images](#docker-images)
 -   [Troubleshooting](#troubleshooting)
     -   [Transient Failures](#workflow-failed-due-to-transient-issues)
-    -   [Version Mismatches](#workflow-failed-due-to-version-mismatch)
+    -   [Release Detection Failures](#workflow-failed-due-to-version-mismatch)
     -   [Code or Configuration Failures](#workflow-failed-due-to-code-or-configuration-issues)
     -   [Partial Publication](#partial-failure-one-workflow-succeeded-one-failed)
 
 ## Prerequisites
 
--   Push access to the repository
--   A clean working tree
--   The release commit adopted on the target branch (`main` for a stable release, or `dev` for a development snapshot), with all branch CI checks passing on that commit
--   The target version confirmed unused via [How to Check Published Versions](how-to-check-published-versions.md)
+-   The release commit adopted on `main` for a stable release or `dev` for a development snapshot.
+-   The commit SHA and project version of that release.
+-   Write access to the repository if you need to rerun a failed job.
 
-To prepare a release commit first, follow [How to Merge Dev into Main](how-to-merge-dev-into-main.md) for a major or minor release, [How to Create a Patch Release](how-to-create-a-patch-release.md) for a patch release, or [How to Bump the Dev Branch Version](how-to-bump-dev-branch-version.md) for a development snapshot. Run the commands below from the clone root.
+To prepare the release commit, follow [How to Merge Dev into Main](how-to-merge-dev-into-main.md) for a major or minor release, [How to Create a Patch Release](how-to-create-a-patch-release.md) for a patch release, or [How to Bump the Dev Branch Version](how-to-bump-dev-branch-version.md) for a development snapshot.
 
-<a id="step-1-verify-readiness"></a>
+## Step 1: Find the Release Run
 
-## Step 1: Verify Readiness
+Open [Release Dioptra](https://github.com/usnistgov/dioptra/actions/workflows/release.yml) in GitHub Actions. Select the run for the push to `main` or `dev` whose commit SHA matches the adopted release commit.
 
-Check out the target branch (`main` or `dev`), update it from `origin`, and confirm that `HEAD` is the intended release commit with the expected version in `pyproject.toml`:
+## Step 2: Check the Release Jobs
 
-```sh
-TARGET_BRANCH=main  # or: dev
-git checkout "$TARGET_BRANCH"
-git pull --ff-only origin "$TARGET_BRANCH"
+Follow the jobs in the run summary. The `test` and `build` jobs run in parallel.
 
-git log -n 1 --oneline
-grep -m1 '^version = ' pyproject.toml
-```
-
-Confirm that the version printed from `pyproject.toml` matches the tag you are about to create (`1.2.1` for a stable release, or `1.3.0dev0` for a development snapshot) and that CI checks have passed for that commit on GitHub. If a later maintenance commit has already landed on the target branch after your release commit, set `RELEASE_COMMIT` to the exact release commit hash instead of `HEAD`.
-
-<a id="step-2-create-and-push-the-tag"></a>
-
-## Step 2: Create and Push the Tag
-
-Create an annotated tag matching the `pyproject.toml` version string (without a `v` prefix) and push it to `origin`:
-
-```sh
-RELEASE_VERSION=1.2.1
-RELEASE_COMMIT=HEAD
-
-git tag -a "$RELEASE_VERSION" "$RELEASE_COMMIT" -m "Release $RELEASE_VERSION"
-git push origin "refs/tags/$RELEASE_VERSION"
-```
-
-<a id="step-3-monitor-the-workflows"></a>
-
-## Step 3: Monitor the Workflows
-
-Pushing the version tag triggers two publishing workflows along with the standard test and documentation workflows:
-
-1.  **Publish dioptra-platform package to PyPI** (`release.yml`)
-2.  **Docker images** (`docker-images.yml`)
-
-Open the [Actions tab](https://github.com/usnistgov/dioptra/actions) in the GitHub repository, select the runs triggered by the pushed tag, and monitor both workflows until all jobs complete.
+| Job | What to check | If it fails |
+| --- | --- | --- |
+| `detect` | Check for a `release` decision with the expected version and channel. | If detection fails or reports `none` for an expected release, see [Release Detection Failures](#workflow-failed-due-to-version-mismatch). |
+| `test` | Runs unit tests on the release commit. | Fix the cause of the test failure before adopting the corrected commit. See [Code or Configuration Failures](#workflow-failed-due-to-code-or-configuration-issues). |
+| `build` | Builds all service images and signs their indexes. | Retry a transient build or signing failure. Fix persistent errors before adopting the corrected commit. |
+| `tag` | Creates an annotated Git tag for the version on the tested commit. | If the version tag points to a different commit, prepare a new version for the intended release. Retry transient failures on the same commit. |
+| `upload` | Publishes the wheel and source archive to PyPI or TestPyPI. | Check the upload error and the target environment, then follow [Partial Publication](#partial-failure-one-workflow-succeeded-one-failed). |
+| `complete` | Assigns the numbered build tag and updates the applicable version tags. | Read the reported error and rerun the failed job to finish tagging the same images. |
+| `publish` | Requests release index and documentation publication for a new build. | Rerun this job if a dispatch fails. If a dispatched workflow fails, see [How to Repair Release Indexes](how-to-repair-release-indexes.md). |
+| `report` | Opens or updates a failure issue, or closes it after success. | Check the error in the reporting job and rerun it after correcting the issue. |
 
 <a id="step-4-verify-published-artifacts"></a>
 
-## Step 4: Verify Published Artifacts
+## Step 3: Verify Published Artifacts
 
-Once the workflows succeed, verify that both the Python distributions and the container images are available:
+Once the release run succeeds, verify that both the Python distributions and the container images are available.
 
 ### Python Package
 
--   **Stable releases:** Confirm that the wheel (`.whl`) and source archive (`.tar.gz`) appear on [PyPI](https://pypi.org/project/dioptra-platform/).
--   **Development releases:** Confirm that the wheel and source archive appear on [TestPyPI](https://test.pypi.org/project/dioptra-platform/). Note that TestPyPI normalizes development versions (`1.3.0dev0` appears as `1.3.0.dev0`; see [Version spellings](release-workflow-reference.md#version-spellings)).
+-   For a stable release, confirm that the wheel (`.whl`) and source archive (`.tar.gz`) appear on [PyPI](https://pypi.org/project/dioptra-platform/).
+-   For a development snapshot, confirm that the wheel and source archive appear on [TestPyPI](https://test.pypi.org/project/dioptra-platform/). TestPyPI normalizes development versions (`1.3.0dev0` appears as `1.3.0.dev0`). See [Version spellings](release-workflow-reference.md#version-spellings).
 
 ### Docker Images
 
-Check [GitHub Packages](https://github.com/orgs/usnistgov/packages?repo_name=dioptra) and confirm that the release tag is present across all seven service images (`nginx`, `mlflow-tracking`, `restapi`, `pytorch-cpu`, `tensorflow2-cpu`, `pytorch-gpu`, and `tensorflow2-gpu`) with the expected architectures listed in [Service images and platforms](release-workflow-reference.md#service-images-and-platforms).
+Check [GitHub Packages](https://github.com/orgs/usnistgov/packages?repo_name=dioptra) for the `<version>-build1` and exact version tags across all seven service images. Verify the expected architectures listed in [Service images and platforms](release-workflow-reference.md#service-images-and-platforms).
 
-Optionally, test pulling an image:
+Optionally, pull an image by its numbered tag, replacing `<version>` with the release version.
 
 ```sh
-docker pull ghcr.io/usnistgov/dioptra/restapi:<version>
+docker pull ghcr.io/usnistgov/dioptra/restapi:<version>-build1
 ```
 
 ## Troubleshooting
@@ -96,42 +68,26 @@ docker pull ghcr.io/usnistgov/dioptra/restapi:<version>
 
 ### Transient Failures
 
-If a workflow job fails because of a temporary network error or external registry outage:
-
-1.  Open the failed workflow run in the GitHub Actions UI.
-2.  Click **Re-run failed jobs**.
-3.  Monitor the re-run to completion.
+If a job fails because of a temporary network or registry error, open the failed run and select **Re-run jobs**, then **Re-run failed jobs**. Confirm the rerun and check its result in the same workflow run.
 
 <a id="workflow-failed-due-to-version-mismatch"></a>
 
-### Version Mismatches
+### Release Detection Failures
 
-If `release.yml` fails with a version mismatch error:
+Read the reason in the `detect` summary or log. A stable release on `main` must use a version newer than the highest stable tag. A snapshot on `dev` must use a development version newer than all version tags. Correct an older or invalid version on the target branch through its release preparation procedure.
 
-```text
-Tag '1.2.0' does not match pyproject.toml version '1.2.1'
-```
-
-Because `docker-images.yml` runs independently and does not validate `pyproject.toml`, check whether `docker-images.yml` has already published images under the pushed tag:
-
--   **If either workflow published artifacts**, keep the tag and prepare a new release version for any correction.
--   **If neither workflow published artifacts** (for example, `docker-images.yml` was cancelled before pushing), delete the local and remote tag and create the correct tag:
-
-    ```sh
-    git tag -d <incorrect-tag>
-    git push origin --delete <incorrect-tag>
-    ```
+A decision of `none` means the version matches the latest applicable tag. If the package or images are missing, find the original run for that version and follow [Partial Publication](#partial-failure-one-workflow-succeeded-one-failed).
 
 <a id="workflow-failed-due-to-code-or-configuration-issues"></a>
 
 ### Code or Configuration Failures
 
-If a build fails due to a bug in application code or `pyproject.toml` dependencies, do not move or reuse the existing tag. Prepare a new patch release (on `main`) or increment the `dev` snapshot counter (on `dev`) and release the fix under the new version number.
+If the release tag has yet to be created, fix the problem and adopt the corrected commit on the target branch. Keep the intended version if it is still eligible for release.
 
-If a workflow fails because of the CI workflow or Docker build configuration, and the fix does not change application code or `pyproject.toml` requirements, do not release a new package version or create a `.postN` Git tag. Work out the recovery with the workflow maintainer.
+If the release tag exists and recovery requires changes to the tagged source or dependency requirements, prepare and review a new release version. If the original commit and inputs are usable after a registry or repository configuration fix, rerun its failed jobs.
 
 <a id="partial-failure-one-workflow-succeeded-one-failed"></a>
 
 ### Partial Publication
 
-Because `release.yml` and `docker-images.yml` run independently, one can succeed while the other fails. Keep the artifacts that succeeded, do not delete or move the release tag, and re-run the failed workflow if the error was transient. If recovery requires changing application code or `pyproject.toml` requirements, prepare a new release version as described in the [recovery policy](release-and-maintenance-policy.md#ownership-and-recovery). If it requires changing only workflow or build configuration, follow [Code or Configuration Failures](#workflow-failed-due-to-code-or-configuration-issues).
+Keep the release tag and published artifacts in place. Open the original run and select **Re-run failed jobs** after resolving the error. The upload skips matching files that are already published, and completion reuses the build number for the same image digests. If the fix requires a different commit after tagging, follow [Code or Configuration Failures](#workflow-failed-due-to-code-or-configuration-issues).

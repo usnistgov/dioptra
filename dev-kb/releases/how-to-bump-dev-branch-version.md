@@ -1,6 +1,6 @@
 # How to Bump the Dev Branch Version
 
-Use this guide to advance the target version on `dev` after a stable release or to increment the counter for a development snapshot. Advancing the target version on `dev` does not by itself require publishing a snapshot. See [About Versioned Releases](about-versioned-releases.md#branch-life-cycles) for background and the [release policy](release-and-maintenance-policy.md#development-versions) for snapshot rules.
+Use this guide to advance the target version on `dev` after a stable release or to increment the counter for a development snapshot. Merging the advanced target version into `dev` publishes its `dev0` snapshot. See [About Versioned Releases](about-versioned-releases.md#branch-life-cycles) for background and the [release policy](release-and-maintenance-policy.md#development-versions) for snapshot rules.
 
 -   [Prerequisites](#prerequisites)
 -   [Scenario 1: Advance the Development Target](#scenario-1-after-a-minor-or-major-release-to-main)
@@ -27,7 +27,7 @@ Run the commands from the clone root. Bumpver displays development versions with
 
 ## Scenario 1: Advance the Development Target
 
-Use this workflow after a minor or major release on `main` to advance `dev` to the next minor target.
+Use this workflow after a minor or major release on `main` to advance `dev` to the next minor target. Merging the new target version into `dev` publishes its `dev0` snapshot.
 
 <a id="step-1-run-the-bumpver-command"></a>
 
@@ -86,7 +86,7 @@ git diff HEAD~1 -- uv.lock README.md
 
 Use this workflow when you want to publish a new development snapshot and the current `X.Y.ZdevN` version on `dev` has already been published.
 
-First, check [How to Check Published Versions](how-to-check-published-versions.md). If the current version on `dev` (including `dev0`) has never been published, skip this scenario and tag the existing version directly with [How to Create a Release](how-to-create-a-release.md).
+First, check [How to Check Published Versions](how-to-check-published-versions.md). If publication of the current version is pending, use [How to Create a Release](how-to-create-a-release.md) to check its release run.
 
 <a id="step-1-run-the-bumpver-command-1"></a>
 
@@ -160,6 +160,4 @@ Push the version commit to `origin/dev` (or open a pull request into `dev` if yo
 git push origin dev
 ```
 
-If you are only advancing the target version after a stable release, stop here once `dev` CI passes.
-
-If you are publishing a development snapshot, wait for CI checks to pass on the pushed commit, then follow [How to Create a Release](how-to-create-a-release.md) to tag that commit and publish to TestPyPI and GHCR.
+After the version change lands on `dev`, follow [How to Create a Release](how-to-create-a-release.md) to verify the snapshot on TestPyPI and GHCR.

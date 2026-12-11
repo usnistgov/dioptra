@@ -18,6 +18,15 @@ version: 2
 updates:
   # Maintain dependencies for GitHub Actions
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/setup-cosign"
+      - "/.github/actions/setup-crane"
+      - "/.github/actions/generate-openapi"
+      - "/.github/actions/update-release-indexes"
+      - "/.github/actions/build-platform-image"
+      - "/.github/actions/publish-image-index"
+      - "/.github/actions/tag-completed-image-build"
+      - "/.github/actions/report-workflow-failure"
     schedule:
       interval: "daily"

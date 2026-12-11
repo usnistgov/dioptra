@@ -96,7 +96,7 @@ Validate each branch's lockfile against that branch's code and dependency declar
 
 Development versions use `X.Y.ZdevN` (see [Version spellings](release-workflow-reference.md#version-spellings) for tool-specific formats). After a major or minor release, advance `dev` to the next minor target with the counter reset to `dev0`, unless a new major version is planned.
 
-Development snapshots are published at the team's discretion for testing or evaluation. Carrying a stable fix to `dev`, refreshing lockfiles, or updating README image tags does not require a snapshot or a counter increment. If the current `dev` version string has never been published (including `dev0`), it can be tagged and published directly; if it has already been published, increment the `devN` counter first. Never republish changed contents under an existing version tag.
+Merging a version advance on `dev` publishes that snapshot, including `dev0` after a target advance. Carrying a stable fix to `dev`, refreshing lockfiles, or updating README image tags does not require a snapshot or a counter increment. Never republish changed contents under an existing version tag.
 
 ## Maintenance scope
 
@@ -111,7 +111,7 @@ Only the latest stable package version receives container maintenance builds and
 
 ## Container maintenance builds
 
-A container maintenance build refreshes the operating system, base images, and locked Python packages for the latest stable release without changing the package version. Maintenance builds run on two triggers:
+A container maintenance build refreshes the operating system, base images, and locked Python packages for the latest stable release without changing the package version. It uses the release's source with `main`'s `uv.lock` and container build files in `docker/`. Maintenance builds run on two triggers:
 
 -   A weekly scheduled build using the latest committed `uv.lock` on `main`.
 -   Merging a reviewed `uv.lock` refresh PR into `main`.
@@ -134,7 +134,7 @@ Every versioned container image publication receives an immutable `<package-vers
 Build numbering rules:
 
 -   All seven service images and target architectures in a build share the same `<package-version>-build<N>` tag.
--   Build numbers are reserved when a build starts and are never reused after a failed or cancelled run.
+-   A build number is assigned when every image in the complete set receives its tag. A number that appears on any image is never reused.
 -   A numbered tag is immutable. Rebuilding images allocates a new build number; retrying signing or publication on already-built images retains the same build number.
 -   Build numbers are compared numerically (`build10` is newer than `build9`) and do not create Git tags or PyPI releases.
 -   Cross-version tags (`latest`, `1`, `1.2`) and branch or PR tags are not release build identities.

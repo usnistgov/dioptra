@@ -28,7 +28,7 @@ gh workflow run publish-release-indexes.yml --repo usnistgov/dioptra --ref main 
     -f dry_run=true
 ```
 
-Open the run summary in [Publish release indexes](https://github.com/usnistgov/dioptra/actions/workflows/publish-release-indexes.yml). Under **GitHub Release**, look for the files the publisher would upload. Under **NIST documentation site**, a `missing` or `outdated` channel means the publisher would request a Sphinx deployment. If both channels are current on both hosts, the published indexes need no repair.
+Open the run summary in [Publish release indexes](https://github.com/usnistgov/dioptra/actions/workflows/publish-release-indexes.yml). Under **GitHub Release**, look for the files the publisher would upload. Under **Documentation site**, a `missing` or `outdated` channel means the publisher would request a Sphinx deployment. If both channels are current on both hosts, the published indexes need no repair.
 
 ## Step 2: Publish the Repair
 
@@ -39,7 +39,7 @@ gh workflow run publish-release-indexes.yml --repo usnistgov/dioptra --ref main 
     -f dry_run=false
 ```
 
-Check the **GitHub Release** summary for the result of each upload. If the **NIST documentation site** summary says `Dispatched sphinx-docs.yml on main.`, open the [Sphinx documentation runs](https://github.com/usnistgov/dioptra/actions/workflows/sphinx-docs.yml) and wait for that deployment to finish. The publisher can dispatch it even when a GitHub upload fails.
+Check the **GitHub Release** summary for the result of each upload. If the **Documentation site** summary says `Dispatched sphinx-docs.yml on main.`, open the [Sphinx documentation runs](https://github.com/usnistgov/dioptra/actions/workflows/sphinx-docs.yml) and wait for that deployment to finish. The publisher can dispatch it even when a GitHub upload fails.
 
 ## Step 3: Verify the Published Indexes
 
