@@ -18,7 +18,7 @@
 
 import hashlib
 from collections.abc import Iterator
-from functools import cached_property
+from time import monotonic
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
@@ -109,10 +109,13 @@ class Repository:
         self.name = f"{owner.lower()}/dioptra/{service}"
         self.image = f"{REGISTRY_HOST}/{self.name}"
         self.base_url = f"https://{REGISTRY_HOST}/v2/{self.name}"
+        self._pull_token: str | None = None
 
-    @cached_property
+    @property
     def pull_token(self) -> str:
         """Get an anonymous pull token for this service.
+
+        The repository reuses the token until GHCR rejects it.
 
         Returns:
             The bearer token for read requests to the repository.
@@ -121,25 +124,82 @@ class Repository:
             httpx.HTTPError: The token request fails.
             RegistryError: GHCR returns an invalid response or omits the token.
         """
+        return self._get_pull_token(None)
+
+    def _get_pull_token(self, deadline: float | None) -> str:
+        """Reuse or obtain the repository's anonymous pull token.
+
+        Args:
+            deadline: Monotonic deadline shared with the tag read. None uses
+                the client's usual timeout.
+
+        Returns:
+            The cached token or the new token saved for later requests.
+
+        Raises:
+            httpx.HTTPError: The token request fails.
+            RegistryError: The response is malformed or has no usable token.
+            TimeoutError: The deadline expires before the token request starts.
+        """
+        if self._pull_token is not None:
+            return self._pull_token
         response = self.client.get(
             f"https://{REGISTRY_HOST}/token",
             params={"scope": f"repository:{self.name}:pull", "service": REGISTRY_HOST},
+            timeout=self._request_timeout(deadline),
         )
         response.raise_for_status()
         token = json_object(response).get("token")
         if not isinstance(token, str) or not token:
             raise RegistryError(f"Missing anonymous pull token for {self.name}")
+        self._pull_token = token
         return token
 
-    def _get(self, url: str, accept: str) -> httpx.Response:
+    def _request_timeout(self, deadline: float | None) -> httpx.Timeout:
+        """Calculate the network timeouts for one registry request.
+
+        Args:
+            deadline: Monotonic deadline shared by the readback requests.
+                None uses the client's configured timeouts.
+
+        Returns:
+            The client's timeouts, limited by the remaining time if a deadline
+            was supplied.
+
+        Raises:
+            TimeoutError: The deadline has already expired.
+        """
+        timeout = self.client.timeout
+        if deadline is None:
+            return timeout
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Registry readback deadline expired")
+
+        def cap(value: float | None) -> float:
+            return remaining if value is None else min(value, remaining)
+
+        return httpx.Timeout(
+            connect=cap(timeout.connect),
+            read=cap(timeout.read),
+            write=cap(timeout.write),
+            pool=cap(timeout.pool),
+        )
+
+    def _get(
+        self, url: str, accept: str, *, deadline: float | None = None
+    ) -> httpx.Response:
         """Read a resource with the repository's pull token.
 
         Long listings may outlast a token. A single retry on an authentication
-        failure lets the listing continue with a fresh token.
+        failure lets the read continue with a fresh token. Token renewal shares
+        the read's deadline so it cannot restart the polling budget.
 
         Args:
             url: URL of a resource in this repository's registry API.
             accept: Media types the caller accepts in the response.
+            deadline: Monotonic deadline for tag readback. None uses the
+                client's usual timeouts.
 
         Returns:
             The successful HTTP response.
@@ -147,14 +207,22 @@ class Repository:
         Raises:
             httpx.HTTPError: The token or resource request fails.
             RegistryError: GHCR does not supply a usable token.
+            TimeoutError: The deadline expires before starting a request.
         """
-        headers = {"Authorization": f"Bearer {self.pull_token}", "Accept": accept}
-        response = self.client.get(url, headers=headers)
+        headers = {
+            "Authorization": f"Bearer {self._get_pull_token(deadline)}",
+            "Accept": accept,
+        }
+        response = self.client.get(
+            url, headers=headers, timeout=self._request_timeout(deadline)
+        )
         # A version with many builds can outlive its initial pull token.
         if response.status_code == 401:
-            del self.pull_token
-            headers["Authorization"] = f"Bearer {self.pull_token}"
-            response = self.client.get(url, headers=headers)
+            self._pull_token = None
+            headers["Authorization"] = f"Bearer {self._get_pull_token(deadline)}"
+            response = self.client.get(
+                url, headers=headers, timeout=self._request_timeout(deadline)
+            )
         response.raise_for_status()
         return response
 
@@ -185,11 +253,15 @@ class Repository:
             yield from tags
             url = _next_page(response, endpoint)
 
-    def index(self, reference: str) -> tuple[str, dict[str, Any]]:
+    def index(
+        self, reference: str, *, deadline: float | None = None
+    ) -> tuple[str, dict[str, Any]]:
         """Read an image index by tag or digest.
 
         Args:
             reference: An image tag or a full SHA-256 digest in this repository.
+            deadline: Monotonic deadline for tag readback. None uses the
+                client's usual timeouts.
 
         Returns:
             The digest of the original response bytes and the decoded index.
@@ -199,9 +271,12 @@ class Repository:
             httpx.HTTPError: The index or its pull token cannot be retrieved.
             RegistryError: The response is invalid, contains a different type
                 of manifest, or disagrees with the requested or reported digest.
+            TimeoutError: The deadline expires before starting a request.
         """
         response = self._get(
-            f"{self.base_url}/manifests/{reference}", ", ".join(INDEX_TYPES)
+            f"{self.base_url}/manifests/{reference}",
+            ", ".join(INDEX_TYPES),
+            deadline=deadline,
         )
         index = json_object(response)
         # OCI permits the document to omit mediaType when conveyed by HTTP.
@@ -218,11 +293,13 @@ class Repository:
             raise RegistryError(f"Index digest mismatch for {self.image} {reference}")
         return digest, index
 
-    def existing_digest(self, tag: str) -> str | None:
+    def existing_digest(self, tag: str, *, deadline: float | None = None) -> str | None:
         """Find the index currently identified by a tag.
 
         Args:
-            tag: Destination tag to inspect before a write.
+            tag: Destination tag to inspect.
+            deadline: Monotonic deadline for tag readback. None uses the
+                client's usual timeouts.
 
         Returns:
             The index digest, or ``None`` if GHCR reports an unknown manifest.
@@ -231,9 +308,10 @@ class Repository:
             httpx.HTTPError: The request fails for any other reason.
             RegistryError: The registry response is malformed or the index
                 fails the digest check.
+            TimeoutError: The deadline expires before starting a request.
         """
         try:
-            digest, _ = self.index(tag)
+            digest, _ = self.index(tag, deadline=deadline)
         except httpx.HTTPStatusError as error:
             if _manifest_unknown(error.response):
                 return None

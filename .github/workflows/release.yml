@@ -271,7 +271,7 @@ jobs:
       queue: max
       cancel-in-progress: false
     outputs:
-      new-build: ${{ steps.tag.outputs.new-build }}
+      result: ${{ steps.tag.outputs.result }}
     steps:
       - name: Check out workflow source
         uses: actions/checkout@v7
@@ -305,7 +305,9 @@ jobs:
 
   publish:
     needs: complete
-    if: ${{ !cancelled() && needs.complete.result == 'success' && needs.complete.outputs.new-build == 'true' }}
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run && needs.complete.result == 'success' &&
+          (needs.complete.outputs.result == 'new' || needs.complete.outputs.result == 'reused') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -313,10 +315,13 @@ jobs:
       - name: Request release index and documentation publication
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.complete.outputs.result }}
         run: |
           command -v gh >/dev/null || { echo "::error::GitHub CLI (gh) is required on PATH."; exit 1; }
           gh workflow run publish-release-indexes.yml --repo "$GITHUB_REPOSITORY" --ref main
-          gh workflow run sphinx-docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+          if [[ "$RESULT" == new ]]; then
+            gh workflow run sphinx-docs.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
 
   report:
     needs: [detect, test, build, tag, upload, complete, publish]
