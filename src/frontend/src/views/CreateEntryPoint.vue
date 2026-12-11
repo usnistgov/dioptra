@@ -2,12 +2,12 @@
   <div class="row items-center justify-between">
     <div class="row items-center">
       <PageTitle
-        :title="route.params.id === 'new' ? 'Create Entrypoint' : copyAtEditStart?.name"
+        :title="getTitle('entrypoints', copyAtEditStart?.name)"
         resourceType="entrypoint"
         :deleted="entryPoint.deleted"
       />
       <q-chip
-        v-if="route.params.id !== 'new'"
+        v-if="mode === 'editResource'"
         class="q-ml-md"
         :color="`${darkMode ? 'grey-9' : ''}`"
         label="View History"
@@ -28,7 +28,7 @@
         :color="history ? 'red-3' : 'negative'"
         icon="sym_o_delete"
         label="Delete Entrypoint"
-        :disable="history || entryPoint.deleted"
+        :disable="history || entryPoint.deleted || isConverting"
         @click="
           showDeleteDialogEntrypoint = true;
           objectForDeletion = entryPoint;
@@ -526,42 +526,66 @@
     </div>
   </fieldset>
 
-  <div class="float-right q-my-lg">
+  <div
+    class="row items-center q-my-lg"
+    style="row-gap: 8px"
+  >
     <q-btn
-      outline
-      color="primary"
-      label="Cancel"
-      class="q-mr-lg cancel-btn"
-      @click="
-        confirmLeave = true;
-        store.initialPage ? router.push('/entrypoints') : router.back();
-      "
+      v-if="mode === 'createResource'"
+      label="Save As Draft"
+      color="secondary"
+      class="q-mr-lg"
+      :disable="history || !enableSubmit"
+      :loading="isSavingDraft"
+      @click="submitDraft()"
     />
-
-    <span class="q-mr-lg">
-      <q-btn
-        label="Validate"
-        color="primary"
-        :disable="history || entryPoint.deleted"
-        @click="validateEntrypoint()"
-      />
-    </span>
-
     <q-btn
-      :color="history ? 'blue-2' : 'primary'"
-      label="Submit EntryPoint"
-      :disable="history || entryPoint.deleted || !enableSubmit"
-      @click="submit()"
-    >
-      <q-tooltip v-if="!enableSubmit"> No changes detected — nothing to save </q-tooltip>
-    </q-btn>
+      v-if="mode === 'editDraft' || mode === 'editRevisionDraft'"
+      label="Convert to Resource"
+      color="secondary"
+      class="q-mr-lg"
+      :disable="!entryPoint.id || history || entryPoint.deleted"
+      :loading="isConverting"
+      @click="convertDraft()"
+    />
+    <div class="q-ml-auto text-right">
+      <q-btn
+        outline
+        color="primary"
+        label="Cancel"
+        class="q-mr-lg cancel-btn"
+        :disable="isSavingDraft || isConverting"
+        @click="
+          confirmLeave = true;
+          store.initialPage ? router.push('/entrypoints') : router.back();
+        "
+      />
+
+      <span class="q-mr-lg">
+        <q-btn
+          label="Validate"
+          color="primary"
+          :disable="history || entryPoint.deleted"
+          @click="validateEntrypoint()"
+        />
+      </span>
+
+      <q-btn
+        :color="history ? 'blue-2' : 'primary'"
+        label="Submit EntryPoint"
+        :disable="history || entryPoint.deleted || !enableSubmit || isSavingDraft || isConverting"
+        @click="submit()"
+      >
+        <q-tooltip v-if="!enableSubmit"> No changes detected — nothing to save </q-tooltip>
+      </q-btn>
+    </div>
   </div>
 
   <DeleteDialog
     v-model="showDeleteDialogEntrypoint"
     type="Entrypoint"
     :name="entryPoint.name"
-    @submit="deleteEntrypoint()"
+    @submit="deleteItem('entrypoints', copyAtEditStart?.name)"
   />
   <DeleteDialog
     v-model="showDeleteDialogParam"
@@ -643,6 +667,7 @@ import DeleteDialog from "@/dialogs/DeleteDialog.vue";
 import CodeEditor from "@/components/CodeEditor.vue";
 import EntrypointParamDialog from "@/dialogs/EntrypointParamDialog.vue";
 import { useRoute } from "vue-router";
+import { useFormUtils } from "@/services/formUtils";
 import * as api from "@/services/dataApi";
 import * as notify from "../notify";
 import PageTitle from "@/components/PageTitle.vue";
@@ -656,6 +681,8 @@ import EditPluginTaskParamDialog from "@/dialogs/EditPluginTaskParamDialog.vue";
 import AssignPluginsDropdown from "@/components/AssignPluginsDropdown.vue";
 import ResourcePicker from "@/components/ResourcePicker.vue";
 import YAML from "yaml";
+
+const { mode, getData, submitForm, createDraft, convertToResource, deleteItem, getTitle } = useFormUtils();
 
 const route = useRoute();
 
@@ -716,11 +743,18 @@ const enableSubmit = computed(() => {
 
 const copyAtEditStart = ref({});
 
-onMounted(() => {
-  if (route.query.snapshotId && !store.showRightDrawer) {
+onMounted(async () => {
+  if (mode.value === "editResource" && route.query.snapshotId && !store.showRightDrawer) {
     store.showRightDrawer = true;
+  } else if (store.savedForms?.entrypoints && route.params.id === "new") {
+    copyAtEditStart.value = JSON.parse(JSON.stringify(entryPoint.value));
+    showReturnDialog.value = true;
+    entryPoint.value = store.savedForms.entrypoints;
+    await checkIfStillValid("queues");
+    await checkIfStillValid("plugins");
   } else {
-    getEntrypoint();
+    await getEntrypoint();
+    copyAtEditStart.value = JSON.parse(JSON.stringify(entryPoint.value));
     getPluginParameterTypes();
   }
 });
@@ -738,12 +772,13 @@ async function getPluginParameterTypes() {
 
 watch(
   () => store.selectedSnapshot,
-  (ep) => {
+  async (ep) => {
     if (ep) {
       entryPoint.value = ep;
       copyAtEditStart.value = JSON.parse(JSON.stringify(entryPoint.value));
     } else {
-      getEntrypoint();
+      await getEntrypoint();
+      copyAtEditStart.value = JSON.parse(JSON.stringify(entryPoint.value));
     }
   },
 );
@@ -889,41 +924,25 @@ const artifactTaskColumns = [
 const showReturnDialog = ref(false);
 
 async function getEntrypoint() {
-  if (route.params.id === "new") {
-    if (store.savedForms?.entryPoint) {
-      showReturnDialog.value = true;
-      await checkIfStillValid("queues");
-      await checkIfStillValid("plugins");
-      entryPoint.value = store.savedForms.entryPoint;
-      copyAtEditStart.value = JSON.parse(JSON.stringify(store.savedForms.entryPoint));
-    } else {
-      copyAtEditStart.value = JSON.parse(JSON.stringify(entryPoint.value));
-    }
-    return;
-  }
-  try {
-    const res = await api.getItem("entrypoints", route.params.id);
-    entryPoint.value = res.data;
-    copyAtEditStart.value = JSON.parse(JSON.stringify(entryPoint.value));
-    console.log("entryPoint = ", entryPoint.value);
-  } catch (err) {
-    notify.error(err.response.data.message);
-  }
+  const data = await getData("entrypoints");
+  if (data) entryPoint.value = data;
 }
 
 async function checkIfStillValid(type) {
-  for (let index = store.savedForms.entryPoint[type].length - 1; index >= 0; index--) {
-    const id = store.savedForms.entryPoint[type][index].id;
+  for (let index = store.savedForms.entrypoints[type].length - 1; index >= 0; index--) {
+    const id = store.savedForms.entrypoints[type][index].id;
     try {
       await api.getItem(type, id);
     } catch (err) {
-      await store.savedForms.entryPoint[type].splice(index, 1);
+      await store.savedForms.entrypoints[type].splice(index, 1);
       console.warn(err);
     }
   }
 }
 
 const taskGraphError = ref("");
+const isSavingDraft = ref(false);
+const isConverting = ref(false);
 
 const taskGraphPlaceholderError = computed(() => {
   const placeholders = entryPoint.value.taskGraph.match(
@@ -941,17 +960,58 @@ const taskGraphPlaceholderError = computed(() => {
   return `Replace ${[...new Set(normalizedPlaceholders)].join(", ")} placeholders`;
 });
 
-function submit() {
+async function validateForSubmit() {
   if (entryPoint.value.taskGraph.length === 0) {
     taskGraphError.value = "This field is required";
   }
-  basicInfoForm.value.validate().then((success) => {
-    if (success && taskGraphError.value === "") {
-      addOrModifyEntrypoint();
-    } else {
-      // error
-    }
+  return (await basicInfoForm.value.validate()) && taskGraphError.value === "";
+}
+
+async function submit() {
+  if (!(await validateForSubmit())) return;
+  await submitForm("entrypoints", prepareEntrypointSubmitPayload(), () => {
+    confirmLeave.value = true;
   });
+}
+
+async function submitDraft() {
+  if (isSavingDraft.value) return;
+  isSavingDraft.value = true;
+
+  try {
+    if (!(await basicInfoForm.value.validate())) return;
+    confirmLeave.value = true;
+    await createDraft("entrypoints", prepareEntrypointPayload());
+  } finally {
+    confirmLeave.value = false;
+    isSavingDraft.value = false;
+  }
+}
+
+async function convertDraft() {
+  if (isConverting.value) return;
+  isConverting.value = true;
+
+  try {
+    const hasChanges = valuesChangedFromEditStart.value;
+    if (hasChanges && !(await validateForSubmit())) return;
+    const payload = { ...prepareEntrypointSubmitPayload(), id: entryPoint.value.id };
+    await convertToResource("entrypoints", payload, hasChanges, () => {
+      confirmLeave.value = true;
+    });
+  } finally {
+    confirmLeave.value = false;
+    isConverting.value = false;
+  }
+}
+
+function prepareEntrypointSubmitPayload() {
+  const payload = prepareEntrypointPayload();
+  if (mode.value === "createRevisionDraft" || mode.value === "editRevisionDraft") {
+    delete payload.pluginSnapshotIds;
+    delete payload.artifactPluginSnapshotIds;
+  }
+  return payload;
 }
 
 function prepareEntrypointPayload(candidate = entryPoint.value) {
@@ -976,11 +1036,14 @@ function prepareEntrypointPayload(candidate = entryPoint.value) {
   };
   if (route.params.id === "new") {
     payload.group = candidate.group;
+  }
+  if (mode.value === "createResource" || mode.value === "editDraft") {
     payload.plugins = candidate.plugins.map((plugin) => plugin.id);
     payload.artifactPlugins = candidate.artifactPlugins.map((plugin) => plugin.id);
   } else {
     payload.pluginSnapshotIds = candidate.plugins.map((plugin) => plugin.snapshotId ?? plugin.snapshot);
     payload.artifactPluginSnapshotIds = candidate.artifactPlugins.map((plugin) => plugin.snapshotId ?? plugin.snapshot);
+    payload.resourceSnapshot = candidate.resourceSnapshot;
   }
   return payload;
 }
@@ -1022,7 +1085,7 @@ async function addOrModifyEntrypoint() {
   try {
     if (route.params.id === "new") {
       await api.addItem("entrypoints", submitObject);
-      store.savedForms.entryPoint = null;
+      store.savedForms.entrypoints = null;
       notify.success(`Successfully created '${entryPoint.value.name}'`);
     } else {
       await api.updateItem("entrypoints", route.params.id, submitObject);
@@ -1381,33 +1444,21 @@ function clearForm() {
   basicInfoForm.value.reset();
   clearFormExecuted.value = true;
   taskGraphError.value = "";
-  store.savedForms.entryPoint = null;
+  store.savedForms.entrypoints = null;
   copyAtEditStart.value = JSON.parse(JSON.stringify(entryPoint.value));
 }
 
 function leaveForm() {
   if (route.params.id === "new" && valuesChangedFromOriginal.value) {
-    store.savedForms.entryPoint = entryPoint.value;
+    store.savedForms.entrypoints = entryPoint.value;
   } else {
-    store.savedForms.entryPoint = null;
+    store.savedForms.entrypoints = null;
   }
   confirmLeave.value = true;
   router.push(toPath.value);
 }
 
 const objectForDeletion = ref();
-
-async function deleteEntrypoint() {
-  try {
-    await api.deleteItem("entrypoints", objectForDeletion.value.id);
-    confirmLeave.value = true;
-    notify.success(`Successfully deleted '${objectForDeletion.value.name}'`);
-    showDeleteDialogEntrypoint.value = false;
-    router.push(`/entrypoints`);
-  } catch (err) {
-    notify.error(err.response.data.message);
-  }
-}
 
 const validationIssues = ref([]);
 const displayErrorDialog = ref(false);
@@ -1423,14 +1474,16 @@ async function validateEntrypoint() {
   }
 
   const submitObject = prepareEntrypointPayload();
+  delete submitObject.resourceSnapshot;
   try {
-    if (route.params.id === "new") {
+    if (mode.value === "editDraft") {
+      await api.addItem("entrypoints", { ...submitObject, group: entryPoint.value.group.id }, true);
+    } else if (mode.value === "createResource") {
       await api.addItem("entrypoints", submitObject, true);
-      notify.success(`Entrypoint is valid!`);
     } else {
       await api.updateItem("entrypoints", route.params.id, submitObject, true);
-      notify.success(`Entrypoint is valid!`);
     }
+    notify.success("Entrypoint is valid!");
   } catch (err) {
     showValidationError(err, "Failed to validate Entrypoint");
     await refreshPluginLatestState();

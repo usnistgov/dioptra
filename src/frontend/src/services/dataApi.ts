@@ -11,7 +11,7 @@ axios.interceptors.request.use(function (config) {
 
 export type ResourceType = keyof UpdateParams | "jobs";
 
-type CreateParams = {
+export type CreateParams = {
   plugins: {
     name: string;
     description: string;
@@ -47,11 +47,15 @@ type CreateParams = {
   };
   entrypoints: {
     name: string;
+    group: number;
     description: string;
     taskGraph: string;
+    artifactGraph: string;
     parameters: EntrypointParameters[];
+    artifactParameters: object[];
     queues: number[];
     plugins: number[];
+    artifactPlugins: number[];
   };
   models: {
     name: string;
@@ -66,7 +70,7 @@ type CreateParams = {
   };
 };
 
-type UpdateParams = {
+export type UpdateParams = {
   plugins: {
     name: string;
     description: string;
@@ -293,7 +297,7 @@ export async function getItem<T extends ResourceType>(type: T, id: number, isDra
   return res;
 }
 
-export async function getResourceDraft<T extends ResourceType>(type: T, id: number) {
+export async function getRevisionDraft<T extends ResourceType>(type: T, id: number) {
   const res = await axios.get(`/api/${type}/${id}/draft`);
   Object.assign(res.data, res.data.payload);
   return res;
@@ -356,16 +360,30 @@ export async function getUsedParams(entrypointId: number, snapshotId: number, sw
   });
 }
 
-export async function addDraft<T extends keyof CreateParams>(type: T, params: CreateParams[T], id: number) {
+export async function addDraft<T extends keyof CreateParams>(type: T, params: CreateParams[T], id?: number) {
   if (id) {
+    // revisionDraft
     return await axios.post(`/api/${type}/${id}/draft`, params);
   } else {
+    // regular draft
     return await axios.post(`/api/${type}/drafts/`, params);
   }
 }
 
-export async function updateDraft<T extends keyof UpdateParams>(type: T, draftId: string, params: UpdateParams[T]) {
+export async function updateDraft<T extends keyof UpdateParams>(type: T, draftId: number, params: UpdateParams[T]) {
   return await axios.put(`/api/${type}/drafts/${draftId}`, params);
+}
+
+export async function createRevisionDraft<T extends keyof UpdateParams>(type: T, id: number, params: UpdateParams[T]) {
+  return await axios.post(`/api/${type}/${id}/draft`, params);
+}
+
+export async function updateRevisionDraft<T extends keyof UpdateParams>(
+  type: T,
+  id: number,
+  params: { resourceSnapshot: number; resourceData: UpdateParams[T] },
+) {
+  return await axios.put(`/api/${type}/${id}/draft`, params);
 }
 
 export async function updateDraftLinkedtoQueue(queueId: number, name: string, description: string, snapshotId: number) {
@@ -386,7 +404,7 @@ export async function deleteDraft<T extends ResourceType>(type: T, draftId: numb
   return await axios.delete(`/api/${type}/drafts/${draftId}`);
 }
 
-export async function deleteResourceDraft<T extends ResourceType>(type: T, id: number) {
+export async function deleteRevisionDraft<T extends ResourceType>(type: T, id: number) {
   return await axios.delete(`/api/${type}/${id}/draft`);
 }
 

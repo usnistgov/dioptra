@@ -53,6 +53,10 @@ const router = createRouter({
           path: "/entrypoints/:id",
           component: () => import("../views/CreateEntryPoint.vue"),
         },
+        {
+          path: "/entrypoints/:id/:draftType/:newRevisionDraft?",
+          component: () => import("../views/CreateEntryPoint.vue"),
+        },
       ],
     },
     {
@@ -90,8 +94,8 @@ const router = createRouter({
           name: "queues",
         },
         {
-          path: "/queues/:id/:draftType/:newResourceDraft?",
-          component: () => import("../views/QueuesFormDraftView.vue"),
+          path: "/queues/:id/:draftType/:newRevisionDraft?",
+          component: () => import("../views/QueuesFormView.vue"),
         },
         {
           path: "/queues/:id",

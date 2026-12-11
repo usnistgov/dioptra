@@ -74,10 +74,6 @@ const props = defineProps({
     type: String,
     default: "",
   },
-  draftLabel: {
-    type: String,
-    default: "",
-  },
   resourceType: {
     type: String,
     required: true,
@@ -172,4 +168,13 @@ async function getName(type) {
     console.log(err);
   }
 }
+
+const draftLabel = computed(() => {
+  if (route.params?.draftType === "draft") {
+    return "Draft";
+  } else if (route.params?.draftType === "revisionDraft") {
+    return "Revision Draft";
+  }
+  return null;
+});
 </script>

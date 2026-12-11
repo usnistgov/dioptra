@@ -7,18 +7,15 @@
   <TableComponent
     ref="tableRef"
     v-model:selected="selected"
+    v-model:showDrafts="showDrafts"
     v-model:showDeleted="showDeleted"
     :rows="rows"
-    :columns="columns"
+    :columns="showDrafts ? draftColumns : columns"
     title="Entrypoints"
-    :showDeletedToggle="true"
     :loading="isLoading"
-    @open="
-      (openTab) =>
-        openTab
-          ? openWindow.open(`/entrypoints/${selected[0].id}`, '_blank')
-          : router.push(`/entrypoints/${selected[0].id}`)
-    "
+    :showToggleDraft="true"
+    :showDeletedToggle="!showDrafts"
+    @open="openFormPage($event, 'entrypoints')"
     @delete="showDeleteDialog = true"
     @request="getData"
     @editTags="
@@ -37,6 +34,39 @@
       }
     "
   >
+    <template #body-cell-hasDraft="{ row }">
+      <q-btn
+        v-show="!row.deleted"
+        round
+        size="sm"
+        :icon="row.hasDraft ? 'edit' : 'add'"
+        :color="row.hasDraft ? 'primary' : 'grey-5'"
+        :aria-label="row.hasDraft ? 'Edit Revision Draft' : 'Create Revision Draft'"
+        @click.stop="openRevisionDraft(row)"
+        @contextmenu.stop
+      >
+        <q-menu context-menu>
+          <q-list dense>
+            <q-item
+              v-close-popup
+              clickable
+              @click="openRevisionDraft(row)"
+            >
+              <q-item-section>
+                {{ row.hasDraft ? "Open Revision Draft" : "Create Revision Draft" }}
+              </q-item-section>
+            </q-item>
+            <q-item
+              v-close-popup
+              clickable
+              @click="openRevisionDraft(row, true)"
+            >
+              <q-item-section>Open in New Tab</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </template>
     <template #body-cell-group="cellProps">
       <div>{{ cellProps.row.group.name }}</div>
     </template>
@@ -73,7 +103,7 @@
     v-model="showDeleteDialog"
     type="Entry Point"
     :name="selected.length ? selected[0].name : ''"
-    @submit="deleteRow"
+    @submit="deleteRow(!Object.hasOwn(selected[0], 'hasDraft'))"
   />
   <AssignTagsDialog
     v-model="showTagsDialog"
@@ -92,7 +122,7 @@
 <script setup>
 import TableComponent from "@/components/TableComponent.vue";
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import CodeEditor from "@/components/CodeEditor.vue";
 import InfoPopupDialog from "@/dialogs/InfoPopupDialog.vue";
 import * as api from "@/services/dataApi";
@@ -101,15 +131,17 @@ import DeleteDialog from "@/dialogs/DeleteDialog.vue";
 import PageTitle from "@/components/PageTitle.vue";
 import AssignTagsDialog from "@/dialogs/AssignTagsDialog.vue";
 import AssignPluginsDialog from "@/dialogs/AssignPluginsDialog.vue";
+import { useFormUtils } from "@/services/formUtils";
 import { useTableUtils } from "@/services/useTableUtils";
 
-const openWindow = window;
+const route = useRoute();
 const router = useRouter();
 
 const columns = [
   { name: "id", label: "ID", align: "left", field: "id", sortable: false },
   { name: "name", label: "Name", align: "left", field: "name", sortable: true },
   { name: "description", label: "Description", align: "left", field: "description", sortable: true },
+  { name: "hasDraft", label: "hasDraft", align: "left", field: "hasDraft", sortable: false },
   { name: "taskGraph", label: "Task Graph", align: "left", field: "taskGraph", sortable: false },
   {
     name: "plugins",
@@ -133,6 +165,10 @@ const columns = [
   { name: "lastModifiedOn", label: "Last Modified", align: "left", field: "lastModifiedOn", sortable: true },
 ];
 
+const draftColumns = columns.filter(({ name }) => name !== "hasDraft" && name !== "tags");
+
+const showDrafts = ref(route.query.tab === "drafts");
+
 const showTaskGraphDialog = ref(false);
 const displayYaml = ref("");
 
@@ -142,9 +178,20 @@ const pluginType = ref("");
 
 const { rows, isLoading, showDeleted, tableRef, selected, showDeleteDialog, getData, deleteRow } =
   useTableUtils("entrypoints");
+const { openFormPage } = useFormUtils(selected);
 
 const editObjTags = ref({});
 const showTagsDialog = ref(false);
+
+function openRevisionDraft(row, openTab = false) {
+  const path = `/entrypoints/${row.id}/revisionDraft${row.hasDraft ? "" : "/new"}`;
+
+  if (openTab) {
+    window.open(router.resolve(path).href, "_blank", "noopener,noreferrer");
+  } else {
+    router.push(path);
+  }
+}
 
 async function syncPlugin(entrypointId, pluginId, pluginName, pluginType) {
   try {
