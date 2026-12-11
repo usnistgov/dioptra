@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.abspath("../../src"))
 # -- Project information -----------------------------------------------------
 
 project = "Dioptra"
-release = "1.3.0-dev1"
+release = "1.3.0-dev2"
 version = ".".join(release.split(".")[:2])
 
 # -- General configuration ---------------------------------------------------

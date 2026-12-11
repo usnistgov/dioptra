@@ -24,7 +24,7 @@ Details are available in the project documentation available at <https://pages.n
 
 ## Current Release Status
 
-Release 1.3.0-dev1 -- with on-going improvements and development
+Release 1.3.0-dev2 -- with on-going improvements and development
 
 ## Use Cases
 

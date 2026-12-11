@@ -1635,7 +1635,7 @@ wheels = [
 
 [[package]]
 name = "dioptra-platform"
-version = "1.3.0.dev1"
+version = "1.3.0.dev2"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
