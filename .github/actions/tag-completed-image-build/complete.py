@@ -323,7 +323,11 @@ def apply_tags(
     public_key: Path,
     dry_run: bool,
 ) -> None:
-    """Apply or preview tags through the shared CLI, completing each tag first.
+    """Apply or preview each tag across the service images.
+
+    The caller orders numbered tags before moving aliases so all service images
+    have the numbered tag before aliases move. Write each result and any
+    readback timing to the completion job log through standard error.
 
     Args:
         registry: Registry CLI bound to the selected script.
@@ -334,8 +338,9 @@ def apply_tags(
 
     Raises:
         OSError: The registry CLI cannot start.
-        ValueError: A tag operation or signature check fails.
-        KeyError: The registry response lacks a required field.
+        ValueError: A tag operation or signature check fails, or the registry
+            CLI does not return a JSON object.
+        KeyError: A tag result or its reported timing lacks a required field.
     """
     options = ["--public-key", str(public_key)]
     if dry_run:
@@ -343,7 +348,13 @@ def apply_tags(
     for tag in tags:
         for service, digest in sorted(digests.items()):
             report = registry("tag", service, digest, tag, *options)
-            print(f"{service}:{tag} {report['action']} {digest}", file=sys.stderr)
+            message = f"{service}:{tag} {report['action']} {digest}"
+            if readback := report.get("readback"):
+                message += (
+                    f" (readback in {readback['elapsed_seconds']:.3f}s "
+                    f"after {readback['reads']} reads)"
+                )
+            print(message, file=sys.stderr)
 
 
 def complete(
