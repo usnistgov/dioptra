@@ -30,6 +30,7 @@ from dioptra.restapi.v1.schemas import (
     BasePageSchema,
     GroupIdQueryParametersSchema,
     PagingQueryParametersSchema,
+    ResourceGetQueryParameters,
     SearchQueryParametersSchema,
     SortByGetQueryParametersSchema,
     generate_base_resource_ref_schema,
@@ -225,6 +226,8 @@ class DelimitedIntegerList(fields.Field):
         self.delimiter = delimiter
 
     def _deserialize(self, value, attr, data, **kwargs) -> List[int]:
+        if value == "":
+            return []
         try:
             return [int(v) for v in value.split(self.delimiter)]
         except AttributeError:
@@ -235,21 +238,32 @@ class DelimitedIntegerList(fields.Field):
             ) from None
 
 
+class ArtifactOutputParamsQueryParameters(Schema):
+    """Shared output-type filter for artifacts and their snapshots."""
+
+    outputParams = DelimitedIntegerList(
+        attribute="output_params",
+        load_default=None,
+        metadata={
+            "description": (
+                "Comma-separated output parameter type IDs in order. "
+                "Use an empty value to match artifact tasks with zero outputs."
+            )
+        },
+    )
+
+
 class ArtifactGetQueryParameters(
     PagingQueryParametersSchema,
     GroupIdQueryParametersSchema,
     SearchQueryParametersSchema,
     SortByGetQueryParametersSchema,
+    ArtifactOutputParamsQueryParameters,
 ):
     """The query parameters for the GET method of the /artifacts endpoint."""
 
-    outputParams = DelimitedIntegerList(
-        attribute="output_params",
-        metadata={
-            "description": (
-                "Ordered List of Plugin Task Parameter Ids of the output values "
-                "produced by the ArtifactTask associated with the target Artifacts."
-            )
-        },
-        load_default=None,
-    )
+
+class ArtifactSnapshotsGetQueryParameters(
+    ResourceGetQueryParameters, ArtifactOutputParamsQueryParameters
+):
+    """Query parameters for listing snapshots of an artifact."""

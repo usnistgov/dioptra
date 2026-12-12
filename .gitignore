@@ -11,6 +11,9 @@ examples/**/mlruns
 examples/**/s3
 /examples/dioptra-venv
 
+# Local Dioptra signing key
+/di-dep/restapi/secret-key
+
 # ---------------------------
 # BEGIN ignore basic files
 # ---------------------------

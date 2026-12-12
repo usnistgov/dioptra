@@ -29,18 +29,20 @@ from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-import mlflow
 import pytest
+from flask.testing import FlaskClient
 from pytest import MonkeyPatch
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+import mlflow
 from dioptra.client.base import DioptraResponseProtocol, StatusCodeError
 from dioptra.client.client import DioptraClient
 from dioptra.restapi.db import models
+from dioptra.restapi.routes import V1_ARTIFACTS_ROUTE, V1_ROOT
 from dioptra.restapi.v1.shared import job_run_store
 
-from ..lib import helpers, mock_mlflow
+from ..lib import actions, helpers, mock_mlflow
 from ..test_utils import assert_retrieving_resource_works, assert_searchable_field_works
 
 # -- Assertions ------------------------------------------------------------------------
@@ -486,6 +488,131 @@ def test_artifact_snapshot_search_uses_the_requested_resource(
         page = response.json()
         assert page["totalNumResults"] == len(expected)
         assert [snapshot["snapshot"] for snapshot in page["data"]] == expected
+
+
+def test_artifact_snapshots_filter_by_output_types(
+    client: FlaskClient,
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    registered_artifacts: dict[str, Any],
+    registered_artifact_plugins: dict[str, Any],
+    registered_plugin_parameter_types: dict[str, Any],
+) -> None:
+    artifact_id = registered_artifacts["artifact1"]["id"]
+    plugin_id = registered_artifact_plugins["artifact_plugin"]["plugin_id"]
+    string_id = registered_plugin_parameter_types["string"]["id"]
+    integer_id = registered_plugin_parameter_types["integer"]["id"]
+    signatures = {
+        "Ordered": [string_id, integer_id],
+        "Reversed": [integer_id, string_id],
+        "Longer": [string_id, integer_id, string_id],
+        "Empty": [],
+    }
+    plugin_file = actions.register_plugin_file(
+        client,
+        plugin_id=plugin_id,
+        description="Artifact tasks with different signatures",
+        filename="signatures.py",
+        contents="from dioptra.sdk.api.artifact import ArtifactTaskInterface\n"
+        + "\n".join(
+            f"class {name}(ArtifactTaskInterface): pass" for name in signatures
+        ),
+        artifact_tasks=[
+            {
+                "name": name,
+                "outputParams": [
+                    {"name": f"value_{index}", "parameterType": type_id}
+                    for index, type_id in enumerate(types)
+                ],
+            }
+            for name, types in signatures.items()
+        ],
+    )
+    assert plugin_file.status_code == HTTPStatus.OK
+    tasks = {
+        task["name"]: task["id"] for task in plugin_file.json["tasks"]["artifacts"]
+    }
+    plugin_snapshot = dioptra_client.plugins.get_by_id(plugin_id).json()["snapshot"]
+    first_match, _, _, zero_outputs, second_match = [
+        dioptra_client.artifacts.modify_by_id(
+            artifact_id,
+            plugin_snapshot_id=plugin_snapshot,
+            task_id=tasks[name],
+            description=f"{name} snapshot",
+        ).json()["snapshot"]
+        for name in ("Ordered", "Reversed", "Longer", "Empty", "Ordered")
+    ]
+
+    collection = f"/{V1_ROOT}/{V1_ARTIFACTS_ROUTE}/"
+    route = f"{collection}{artifact_id}/snapshots"
+    query = f"{string_id},{integer_id}"
+    response = client.get(route, query_string={"outputParams": query, "pageLength": 1})
+    assert response.status_code == HTTPStatus.OK
+    first = response.json
+    assert first["totalNumResults"] == 2
+    assert [item["snapshot"] for item in first["data"]] == [first_match]
+
+    second = client.get(first["next"]).json
+    assert second["totalNumResults"] == 2
+    assert [item["snapshot"] for item in second["data"]] == [second_match]
+    for link in ("first", "prev"):
+        assert parse_qs(urlsplit(second[link]).query)["outputParams"] == [query]
+
+    empty = client.get(route, query_string={"outputParams": ""}).json
+    assert [item["snapshot"] for item in empty["data"]] == [zero_outputs]
+    assert parse_qs(urlsplit(empty["first"]).query, keep_blank_values=True)[
+        "outputParams"
+    ] == [""]
+    assert client.get(route).json["totalNumResults"] == 6
+    latest = client.get(collection, query_string={"outputParams": query}).json
+    assert [item["snapshot"] for item in latest["data"]] == [second_match]
+
+    zero_output_ids = sorted(
+        registered_artifacts[name]["id"] for name in ("artifact2", "artifact3")
+    )
+    for resource_id in zero_output_ids:
+        result = dioptra_client.artifacts.modify_by_id(
+            resource_id,
+            plugin_snapshot_id=plugin_snapshot,
+            task_id=tasks["Empty"],
+            description="Zero outputs",
+        )
+        assert result.status_code == HTTPStatus.OK
+
+    zero_page = client.get(
+        collection,
+        query_string={
+            "outputParams": "",
+            "pageLength": 1,
+            "sortBy": "id",
+            "descending": "false",
+        },
+    ).json
+    assert zero_page["totalNumResults"] == 2
+    assert [item["id"] for item in zero_page["data"]] == zero_output_ids[:1]
+    assert parse_qs(urlsplit(zero_page["next"]).query, keep_blank_values=True)[
+        "outputParams"
+    ] == [""]
+    next_response = client.get(zero_page["next"], follow_redirects=True)
+    assert next_response.status_code == HTTPStatus.OK
+    next_zero_page = next_response.json
+    assert next_zero_page["totalNumResults"] == 2
+    assert [item["id"] for item in next_zero_page["data"]] == zero_output_ids[1:]
+    assert client.get(collection).json["totalNumResults"] == len(registered_artifacts)
+
+    assert (
+        client.get(route, query_string={"outputParams": "invalid"}).status_code
+        == HTTPStatus.BAD_REQUEST
+    )
+
+
+def test_artifact_snapshot_filter_is_documented_only_for_artifacts(
+    client: FlaskClient,
+) -> None:
+    paths = client.get("/swagger.json").json["paths"]
+    artifact_params = paths["/api/v1/artifacts/{id}/snapshots"]["get"]["parameters"]
+    plugin_params = paths["/api/v1/plugins/{id}/snapshots"]["get"]["parameters"]
+    assert "outputParams" in {param["name"] for param in artifact_params}
+    assert "outputParams" not in {param["name"] for param in plugin_params}
 
 
 @pytest.mark.parametrize(
