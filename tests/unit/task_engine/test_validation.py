@@ -549,6 +549,57 @@ def test_name_collision() -> None:
     assert not is_valid(experiment_desc)
 
 
+def test_artifact_input_name_collision_with_step() -> None:
+    # artifact input name collides with a step name: a reference to "foo" is
+    # type checked as the artifact input, but resolves to the step output
+    experiment_desc = {
+        "artifact_inputs": {"foo": {"value": "string"}},
+        "tasks": {
+            "task1": {"plugin": "org.example.foo", "outputs": {"value": "integer"}},
+            "task2": {"plugin": "org.example.bar", "inputs": [{"in": "string"}]},
+        },
+        "graph": {"foo": {"task1": []}, "step2": {"task2": ["$foo"]}},
+    }
+
+    assert not is_valid(experiment_desc)
+
+
+def test_artifact_input_name_collision_with_parameter() -> None:
+    # artifact input name collides with a global parameter name: a reference
+    # to "foo" resolves to the parameter, and the artifact input is ignored
+    experiment_desc = {
+        "parameters": {"foo": "bar"},
+        "artifact_inputs": {"foo": {"value": "string"}},
+        "tasks": {"task1": {"plugin": "org.example.foo", "inputs": [{"in": "string"}]}},
+        "graph": {"step1": {"task1": ["$foo"]}},
+    }
+
+    assert not is_valid(experiment_desc)
+
+
+def test_name_collision_with_non_string_names() -> None:
+    # the collision is reported next to the non-string names, without an error
+    experiment_desc = {
+        "parameters": {1: "bar"},
+        "artifact_inputs": {1: {"value": "string"}},
+        "tasks": {"task1": {"plugin": "org.example.foo"}},
+        "graph": {"step1": {"task1": []}},
+    }
+
+    assert not is_valid(experiment_desc)
+
+
+def test_artifact_input_name_without_collision() -> None:
+    experiment_desc = {
+        "parameters": {"foo": "bar"},
+        "artifact_inputs": {"baz": {"value": "string"}},
+        "tasks": {"task1": {"plugin": "org.example.foo", "inputs": [{"in": "string"}]}},
+        "graph": {"step1": {"task1": ["$baz"]}},
+    }
+
+    assert is_valid(experiment_desc)
+
+
 @pytest.mark.parametrize(
     "graph",
     [
