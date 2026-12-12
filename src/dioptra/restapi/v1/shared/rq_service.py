@@ -18,9 +18,13 @@ from typing import Final
 
 import structlog
 from redis import Redis
+from redis.exceptions import ConnectionError, TimeoutError
 from rq.queue import Queue as RQQueue
 from rq.utils import parse_timeout
+from rq.worker import Worker as RQWorker
 from structlog.stdlib import BoundLogger
+
+from dioptra.restapi.errors import RedisUnavailableError
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -75,9 +79,7 @@ class RQServiceV1(object):
         )
 
         try:
-            rq_queue = RQQueue(
-                queue, default_timeout=TIMEOUT_24_HOURS, connection=self._redis
-            )
+            rq_queue = self.redis_queue(queue)
             rq_job = rq_queue.create_job(
                 RUN_V1_DIOPTRA_JOB_FUNC,
                 kwargs=cmd_kwargs,
@@ -90,3 +92,13 @@ class RQServiceV1(object):
             ) from error
 
         rq_queue.enqueue_job(rq_job)
+
+    def redis_queue(self, queue: str) -> RQQueue:
+        return RQQueue(queue, default_timeout=TIMEOUT_24_HOURS, connection=self._redis)
+
+    def workers_for_queue(self, queue: str) -> int:
+        """Count known workers for a given queue name."""
+        try:
+            return len(RQWorker.all(queue=self.redis_queue(queue)))
+        except (ConnectionError, TimeoutError) as error:
+            raise RedisUnavailableError from error
