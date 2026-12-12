@@ -76,7 +76,10 @@ from dioptra.restapi.v1.shared.resource_service import (
     ResourceIdService,
     ResourceService,
 )
-from dioptra.restapi.v1.shared.signature_analysis import get_plugin_signatures
+from dioptra.restapi.v1.shared.signature_analysis import (
+    _type_definitions_match,
+    get_plugin_signatures,
+)
 from dioptra.restapi.v1.utils import PluginParameterTypeDict, PluginWithFilesDict
 
 from .lib.download_repository_archive import download_repository_archive
@@ -104,11 +107,17 @@ VALID_ENTRYPOINT_PARAM_TYPES: Final[set[str]] = {
 class SignatureAnalysisService(object):
     """The service methods for performing signature analysis on a file."""
 
+    @inject
+    def __init__(
+        self, plugin_parameter_type_service: PluginParameterTypeService
+    ) -> None:
+        """Initialize signature analysis with the parameter type lookup service."""
+        self._plugin_parameter_type_service = plugin_parameter_type_service
+
     def post(self, python_code: str, **kwargs) -> dict[str, list[dict[str, Any]]]:
         """Perform signature analysis on a file.
 
         Args:
-            filename: The name of the file.
             python_code: The contents of the file.
 
         Returns:
@@ -120,7 +129,9 @@ class SignatureAnalysisService(object):
             python_source=python_code,
         )
         endpoint_analyses = [
-            _create_endpoint_analysis_dict(signature)
+            _create_endpoint_analysis_dict(
+                signature, self._plugin_parameter_type_service, log=log
+            )
             for signature in get_plugin_signatures(python_source=python_code)
         ]
         return {"tasks": endpoint_analyses}
@@ -128,25 +139,88 @@ class SignatureAnalysisService(object):
 
 def _create_endpoint_analysis_dict(
     signature: dict[str, Any],
+    plugin_parameter_type_service: PluginParameterTypeService,
+    **kwargs,
 ) -> dict[str, Any]:
     """Create an endpoint analysis dictionary from a signature analysis.
     Args:
         signature: The signature analysis.
+        plugin_parameter_type_service: The service used to retrieve matching types.
     Returns:
         The endpoint analysis dictionary.
     """
-    return {
-        "name": signature["name"],
-        "inputs": signature["inputs"],
-        "outputs": signature["outputs"],
-        "missing_types": [
-            {
-                "description": suggested_type["type_annotation"],
-                "name": suggested_type["suggestion"],
-            }
-            for suggested_type in signature["suggested_types"]
-        ],
+    analysis: dict[str, Any] = {"name": signature["name"]}
+    for direction in ("inputs", "outputs"):
+        params = []
+        for parameter in signature[direction]:
+            param = parameter.copy()
+            param["suggestion"] = _suggested_type_lookup(
+                parameter["suggestion"], plugin_parameter_type_service, **kwargs
+            )
+            params.append(param)
+        analysis[direction] = params
+    return analysis
+
+
+def _suggested_type_lookup(
+    suggested_type: dict[str, Any],
+    plugin_parameter_type_service: PluginParameterTypeService,
+    group_id: int | None = None,
+    **kwargs,
+) -> dict[str, Any]:
+    """Find existing types with exactly the inferred name and definition.
+
+    Args:
+        suggested_type: The parameter's inferred name, annotation, and definition.
+        plugin_parameter_type_service: The service used to retrieve candidates.
+        group_id: Restrict candidates to this group, or None for all groups.
+
+    Returns:
+        A suggestion with kind and name, plus a description when annotated.
+        Matching suggestions also contain resource_ids; missing suggestions
+        omit that field.
+    """
+    name = suggested_type["suggestion"]
+    inferred_definition = suggested_type["type_definition"]
+    suggestion: dict[str, Any] = {
+        "kind": "missing",
+        "name": name,
     }
+    if suggested_type.get("type_annotation") is not None:
+        suggestion["description"] = suggested_type["type_annotation"]
+    if inferred_definition is None:
+        return suggestion
+
+    candidates, _ = plugin_parameter_type_service.get(
+        group_id=group_id,
+        search_string=f"name:{name}",
+        page_index=0,
+        page_length=0,
+        sort_by_string="name",
+        descending=False,
+        show_deleted=False,
+        **kwargs,
+    )
+
+    resource_ids = []
+    for candidate in candidates:
+        existing = candidate["plugin_task_parameter_type"]
+
+        if existing.name != name:
+            continue
+
+        existing_definition = (
+            existing.name if existing.structure is None else existing.structure
+        )
+
+        if _type_definitions_match(inferred_definition, existing_definition):
+            resource_ids.append(existing.resource_id)
+
+    if resource_ids:
+        suggestion["kind"] = "proposed"
+        suggestion["resource_ids"] = resource_ids
+
+    return suggestion
 
 
 class ResourceImportService(object):
