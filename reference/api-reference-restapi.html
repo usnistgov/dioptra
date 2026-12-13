@@ -590,6 +590,24 @@ To access the Swagger documentation, just navigate to the web URL for the Dioptr
 <section id="id1">
 <h3>Endpoints<a class="headerlink" href="#id1" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/artifacts/</span></code> namespace.</p>
+<dl class="http post">
+<dt class="sig sig-object http" id="post--api-v1-artifacts-">
+<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/artifacts/</span></span><a class="headerlink" href="#post--api-v1-artifacts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Creates an Artifact resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Status Codes</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-even">Request Headers</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-artifacts-">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/artifacts/</span></span><a class="headerlink" href="#get--api-v1-artifacts-" title="Permalink to this definition">#</a></dt>
@@ -619,28 +637,10 @@ To access the Swagger documentation, just navigate to the web URL for the Dioptr
 </dl>
 </dd></dl>
 
-<dl class="http post">
-<dt class="sig sig-object http" id="post--api-v1-artifacts-">
-<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/artifacts/</span></span><a class="headerlink" href="#post--api-v1-artifacts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Creates an Artifact resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Status Codes</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-even">Request Headers</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-artifacts-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/artifacts/{id}</span></span><a class="headerlink" href="#get--api-v1-artifacts-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets an Artifact resource</strong></p>
+<dl class="http put">
+<dt class="sig sig-object http" id="put--api-v1-artifacts-id">
+<span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/artifacts/{id}</span></span><a class="headerlink" href="#put--api-v1-artifacts-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Modifies an Artifact resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -660,10 +660,10 @@ To access the Swagger documentation, just navigate to the web URL for the Dioptr
 </dl>
 </dd></dl>
 
-<dl class="http put">
-<dt class="sig sig-object http" id="put--api-v1-artifacts-id">
-<span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/artifacts/{id}</span></span><a class="headerlink" href="#put--api-v1-artifacts-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Modifies an Artifact resource</strong></p>
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-artifacts-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/artifacts/{id}</span></span><a class="headerlink" href="#get--api-v1-artifacts-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets an Artifact resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -840,35 +840,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <section id="id2">
 <h3>Endpoints<a class="headerlink" href="#id2" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/entrypoints/</span></code> namespace.</p>
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/</span></span><a class="headerlink" href="#get--api-v1-entrypoints-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a list of Entrypoint resources matching the filter parameters</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Query Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http post">
 <dt class="sig sig-object http" id="post--api-v1-entrypoints-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/</span></span><a class="headerlink" href="#post--api-v1-entrypoints-" title="Permalink to this definition">#</a></dt>
@@ -893,13 +864,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-drafts-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/drafts/</span></span><a class="headerlink" href="#get--api-v1-entrypoints-drafts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Drafts for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/</span></span><a class="headerlink" href="#get--api-v1-entrypoints-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a list of Entrypoint resources matching the filter parameters</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
 <li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
 <li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
 <li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
@@ -937,13 +911,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-drafts-draftId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-drafts-draftId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Draft for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-drafts-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/drafts/</span></span><a class="headerlink" href="#get--api-v1-entrypoints-drafts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Drafts for the resource</strong></p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
+<dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Entry Point resource.</p></li>
+<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -1006,13 +983,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets an Entrypoint resource by its unique ID</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-drafts-draftId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-drafts-draftId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Draft for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
+<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Entry Point resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -1080,9 +1057,9 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-artifactPlugins">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/artifactPlugins</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-artifactPlugins" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Retrieves the artifact plugin snapshots for an entrypoint resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets an Entrypoint resource by its unique ID</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -1126,13 +1103,12 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-artifactPlugins-artifactPluginId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/artifactPlugins/{artifactPluginId}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-artifactPlugins-artifactPluginId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Retrieves a artifact plugin snapshot for an entrypoint resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-artifactPlugins">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/artifactPlugins</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-artifactPlugins" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Retrieves the artifact plugin snapshots for an entrypoint resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>artifactPluginId</strong> (<em>integer</em>) – ID for the Artifact Plugin resource.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
 </ul>
 </dd>
@@ -1174,13 +1150,14 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-draft">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-draft" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-artifactPlugins-artifactPluginId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/artifactPlugins/{artifactPluginId}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-artifactPlugins-artifactPluginId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Retrieves a artifact plugin snapshot for an entrypoint resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+<li><p><strong>artifactPluginId</strong> (<em>integer</em>) – ID for the Artifact Plugin resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -1266,13 +1243,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-plugins">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/plugins</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-plugins" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Retrieves the plugin snapshots for an entrypoint resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-draft">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-draft" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Draft for this resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -1312,13 +1289,12 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-plugins-pluginId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/plugins/{pluginId}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-plugins-pluginId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Retrieves a plugin snapshot for an entrypoint resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-plugins">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/plugins</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-plugins" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Retrieves the plugin snapshots for an entrypoint resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>pluginId</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
 </ul>
 </dd>
@@ -1360,12 +1336,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-queues">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/queues</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-queues" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Queues for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-plugins-pluginId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/plugins/{pluginId}</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-plugins-pluginId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Retrieves a plugin snapshot for an entrypoint resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
+<li><p><strong>pluginId</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
 </ul>
 </dd>
@@ -1432,6 +1409,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dt class="sig sig-object http" id="post--api-v1-entrypoints-id-queues">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/queues</span></span><a class="headerlink" href="#post--api-v1-entrypoints-id-queues" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Appends one or more Queues to the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-queues">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/queues</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-queues" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Queues for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -1686,29 +1686,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-tags">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-tags" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the entry_point.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http put">
 <dt class="sig sig-object http" id="put--api-v1-entrypoints-id-tags">
 <span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/tags</span></span><a class="headerlink" href="#put--api-v1-entrypoints-id-tags" title="Permalink to this definition">#</a></dt>
@@ -1759,6 +1736,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dt class="sig sig-object http" id="post--api-v1-entrypoints-id-tags">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/tags</span></span><a class="headerlink" href="#post--api-v1-entrypoints-id-tags" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Appends one or more Tags to the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the entry_point.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-entrypoints-id-tags">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/entrypoints/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-entrypoints-id-tags" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -1833,35 +1833,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <section id="id3">
 <h3>Endpoints<a class="headerlink" href="#id3" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/experiments/</span></code> namespace.</p>
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/</span></span><a class="headerlink" href="#get--api-v1-experiments-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a page of Experiment resources matching the filter parameters</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Query Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http post">
 <dt class="sig sig-object http" id="post--api-v1-experiments-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/</span></span><a class="headerlink" href="#post--api-v1-experiments-" title="Permalink to this definition">#</a></dt>
@@ -1881,13 +1852,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-drafts-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/drafts/</span></span><a class="headerlink" href="#get--api-v1-experiments-drafts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Drafts for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-experiments-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/</span></span><a class="headerlink" href="#get--api-v1-experiments-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a page of Experiment resources matching the filter parameters</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
 <li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
 <li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
 <li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
@@ -1925,13 +1899,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-drafts-draftId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-experiments-drafts-draftId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Draft for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-experiments-drafts-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/drafts/</span></span><a class="headerlink" href="#get--api-v1-experiments-drafts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Drafts for the resource</strong></p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
+<dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Experiment resource.</p></li>
+<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -1994,13 +1971,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}</span></span><a class="headerlink" href="#get--api-v1-experiments-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets an experiment by its unique identifier</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-experiments-drafts-draftId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-experiments-drafts-draftId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Draft for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Experiment resource.</p></li>
+<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Experiment resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -2063,13 +2040,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-id-draft">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-experiments-id-draft" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-experiments-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}</span></span><a class="headerlink" href="#get--api-v1-experiments-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets an experiment by its unique identifier</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Experiment resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -2155,13 +2132,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-id-entrypoints">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/entrypoints</span></span><a class="headerlink" href="#get--api-v1-experiments-id-entrypoints" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Entrypoints for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-experiments-id-draft">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-experiments-id-draft" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Draft for this resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Experiment resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -2246,6 +2223,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-experiments-id-entrypoints">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/entrypoints</span></span><a class="headerlink" href="#get--api-v1-experiments-id-entrypoints" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Entrypoints for the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Experiment resource.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http delete">
 <dt class="sig sig-object http" id="delete--api-v1-experiments-id-entrypoints-entrypointId">
 <span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/entrypoints/{entrypointId}</span></span><a class="headerlink" href="#delete--api-v1-experiments-id-entrypoints-entrypointId" title="Permalink to this definition">#</a></dt>
@@ -2254,6 +2254,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>entrypointId</strong> (<em>integer</em>) – ID for the Entrypoint resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Experiment resource.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http post">
+<dt class="sig sig-object http" id="post--api-v1-experiments-id-jobs">
+<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs</span></span><a class="headerlink" href="#post--api-v1-experiments-id-jobs" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Creates a Job resource under the specified Experiment</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the Experiment resource.</p></li>
 </ul>
 </dd>
@@ -2302,33 +2325,10 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http post">
-<dt class="sig sig-object http" id="post--api-v1-experiments-id-jobs">
-<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs</span></span><a class="headerlink" href="#post--api-v1-experiments-id-jobs" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Creates a Job resource under the specified Experiment</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Experiment resource.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-id-jobs-jobId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}</span></span><a class="headerlink" href="#get--api-v1-experiments-id-jobs-jobId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Job resource</strong></p>
+<dl class="http delete">
+<dt class="sig sig-object http" id="delete--api-v1-experiments-id-jobs-jobId">
+<span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}</span></span><a class="headerlink" href="#delete--api-v1-experiments-id-jobs-jobId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Deletes a Job resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -2349,10 +2349,10 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http delete">
-<dt class="sig sig-object http" id="delete--api-v1-experiments-id-jobs-jobId">
-<span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}</span></span><a class="headerlink" href="#delete--api-v1-experiments-id-jobs-jobId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Deletes a Job resource</strong></p>
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-experiments-id-jobs-jobId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}</span></span><a class="headerlink" href="#get--api-v1-experiments-id-jobs-jobId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Job resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -2397,10 +2397,10 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-id-jobs-jobId-status">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}/status</span></span><a class="headerlink" href="#get--api-v1-experiments-id-jobs-jobId-status" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Job resource’s status</strong></p>
+<dl class="http put">
+<dt class="sig sig-object http" id="put--api-v1-experiments-id-jobs-jobId-status">
+<span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}/status</span></span><a class="headerlink" href="#put--api-v1-experiments-id-jobs-jobId-status" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Modifies a Job resource’s status</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -2421,10 +2421,10 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http put">
-<dt class="sig sig-object http" id="put--api-v1-experiments-id-jobs-jobId-status">
-<span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}/status</span></span><a class="headerlink" href="#put--api-v1-experiments-id-jobs-jobId-status" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Modifies a Job resource’s status</strong></p>
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-experiments-id-jobs-jobId-status">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/jobs/{jobId}/status</span></span><a class="headerlink" href="#get--api-v1-experiments-id-jobs-jobId-status" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Job resource’s status</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -2531,29 +2531,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-experiments-id-tags">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-experiments-id-tags" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the experiment.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http put">
 <dt class="sig sig-object http" id="put--api-v1-experiments-id-tags">
 <span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/tags</span></span><a class="headerlink" href="#put--api-v1-experiments-id-tags" title="Permalink to this definition">#</a></dt>
@@ -2604,6 +2581,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dt class="sig sig-object http" id="post--api-v1-experiments-id-tags">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/tags</span></span><a class="headerlink" href="#post--api-v1-experiments-id-tags" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Appends one or more Tags to the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the experiment.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-experiments-id-tags">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/experiments/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-experiments-id-tags" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -2739,10 +2739,10 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-jobs-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}</span></span><a class="headerlink" href="#get--api-v1-jobs-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Job resource</strong></p>
+<dl class="http delete">
+<dt class="sig sig-object http" id="delete--api-v1-jobs-id">
+<span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}</span></span><a class="headerlink" href="#delete--api-v1-jobs-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Deletes a Job resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -2762,10 +2762,10 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http delete">
-<dt class="sig sig-object http" id="delete--api-v1-jobs-id">
-<span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}</span></span><a class="headerlink" href="#delete--api-v1-jobs-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Deletes a Job resource</strong></p>
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-jobs-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}</span></span><a class="headerlink" href="#get--api-v1-jobs-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Job resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -2825,6 +2825,28 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
+<dl class="http post">
+<dt class="sig sig-object http" id="post--api-v1-jobs-id-log">
+<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/log</span></span><a class="headerlink" href="#post--api-v1-jobs-id-log" title="Permalink to this definition">#</a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Job resource.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-jobs-id-log">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/log</span></span><a class="headerlink" href="#get--api-v1-jobs-id-log" title="Permalink to this definition">#</a></dt>
@@ -2858,9 +2880,10 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http post">
-<dt class="sig sig-object http" id="post--api-v1-jobs-id-log">
-<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/log</span></span><a class="headerlink" href="#post--api-v1-jobs-id-log" title="Permalink to this definition">#</a></dt>
-<dd><dl class="field-list simple">
+<dt class="sig sig-object http" id="post--api-v1-jobs-id-metrics">
+<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/metrics</span></span><a class="headerlink" href="#post--api-v1-jobs-id-metrics" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Sets a metric for a Job</strong></p>
+<dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the Job resource.</p></li>
@@ -2883,29 +2906,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dt class="sig sig-object http" id="get--api-v1-jobs-id-metrics">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/metrics</span></span><a class="headerlink" href="#get--api-v1-jobs-id-metrics" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Gets a Job resource’s latest metrics</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Job resource.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http post">
-<dt class="sig sig-object http" id="post--api-v1-jobs-id-metrics">
-<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/metrics</span></span><a class="headerlink" href="#post--api-v1-jobs-id-metrics" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Sets a metric for a Job</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -3072,29 +3072,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-jobs-id-tags">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-jobs-id-tags" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the job.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http put">
 <dt class="sig sig-object http" id="put--api-v1-jobs-id-tags">
 <span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/tags</span></span><a class="headerlink" href="#put--api-v1-jobs-id-tags" title="Permalink to this definition">#</a></dt>
@@ -3164,6 +3141,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-jobs-id-tags">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-jobs-id-tags" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the job.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http delete">
 <dt class="sig sig-object http" id="delete--api-v1-jobs-id-tags-tagId">
 <span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/jobs/{id}/tags/{tagId}</span></span><a class="headerlink" href="#delete--api-v1-jobs-id-tags-tagId" title="Permalink to this definition">#</a></dt>
@@ -3196,34 +3196,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <section id="id6">
 <h3>Endpoints<a class="headerlink" href="#id6" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/models/</span></code> namespace.</p>
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-models-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/</span></span><a class="headerlink" href="#get--api-v1-models-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a list of all Model resources</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Query Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http post">
 <dt class="sig sig-object http" id="post--api-v1-models-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/</span></span><a class="headerlink" href="#post--api-v1-models-" title="Permalink to this definition">#</a></dt>
@@ -3243,13 +3215,15 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-models-drafts-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/drafts/</span></span><a class="headerlink" href="#get--api-v1-models-drafts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Drafts for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-models-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/</span></span><a class="headerlink" href="#get--api-v1-models-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a list of all Model resources</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
 <li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
 <li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
 <li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
@@ -3287,13 +3261,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-models-drafts-draftId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-models-drafts-draftId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Draft for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-models-drafts-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/drafts/</span></span><a class="headerlink" href="#get--api-v1-models-drafts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Drafts for the resource</strong></p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
+<dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the ML Model resource.</p></li>
+<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -3356,13 +3333,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-models-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}</span></span><a class="headerlink" href="#get--api-v1-models-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Model resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-models-drafts-draftId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-models-drafts-draftId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Draft for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Model resource.</p></li>
+<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the ML Model resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -3425,13 +3402,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-models-id-draft">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-models-id-draft" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-models-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}</span></span><a class="headerlink" href="#get--api-v1-models-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Model resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Model resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -3517,6 +3494,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-models-id-draft">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-models-id-draft" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-models-id-snapshots">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/snapshots</span></span><a class="headerlink" href="#get--api-v1-models-id-snapshots" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Gets the Snapshots for the resource</strong></p>
@@ -3555,29 +3555,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>snapshotId</strong> (<em>integer</em>) – Snapshot ID for the EntityType.ML_MODEL resource.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the EntityType.ML_MODEL resource.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-models-id-tags">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-models-id-tags" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the ml_model.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -3662,6 +3639,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-models-id-tags">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-models-id-tags" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the ml_model.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http delete">
 <dt class="sig sig-object http" id="delete--api-v1-models-id-tags-tagId">
 <span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/tags/{tagId}</span></span><a class="headerlink" href="#delete--api-v1-models-id-tags-tagId" title="Permalink to this definition">#</a></dt>
@@ -3671,6 +3671,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>tagId</strong> (<em>integer</em>) – ID for the Tag.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the ml_model.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http post">
+<dt class="sig sig-object http" id="post--api-v1-models-id-versions">
+<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/versions</span></span><a class="headerlink" href="#post--api-v1-models-id-versions" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Creates a new version of the model resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Models resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -3716,14 +3739,15 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http post">
-<dt class="sig sig-object http" id="post--api-v1-models-id-versions">
-<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/versions</span></span><a class="headerlink" href="#post--api-v1-models-id-versions" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Creates a new version of the model resource</strong></p>
+<dl class="http put">
+<dt class="sig sig-object http" id="put--api-v1-models-id-versions-versionNumber">
+<span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/versions/{versionNumber}</span></span><a class="headerlink" href="#put--api-v1-models-id-versions-versionNumber" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Modifies specific version of the model resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Models resource.</p></li>
+<li><p><strong>versionNumber</strong> (<em>integer</em>) – Version number for the Model resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Model resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -3763,30 +3787,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
-<dl class="http put">
-<dt class="sig sig-object http" id="put--api-v1-models-id-versions-versionNumber">
-<span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/models/{id}/versions/{versionNumber}</span></span><a class="headerlink" href="#put--api-v1-models-id-versions-versionNumber" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Modifies specific version of the model resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>versionNumber</strong> (<em>integer</em>) – Version number for the Model resource.</p></li>
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Model resource.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 </section>
 </section>
 <section id="pluginparametertypes">
@@ -3795,35 +3795,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <section id="id7">
 <h3>Endpoints<a class="headerlink" href="#id7" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/pluginParameterType/</span></code> namespace.</p>
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a list of all PluginParameterType resources</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Query Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http post">
 <dt class="sig sig-object http" id="post--api-v1-pluginParameterTypes-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/</span></span><a class="headerlink" href="#post--api-v1-pluginParameterTypes-" title="Permalink to this definition">#</a></dt>
@@ -3843,13 +3814,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-drafts-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/drafts/</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-drafts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Drafts for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a list of all PluginParameterType resources</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
 <li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
 <li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
 <li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
@@ -3887,13 +3861,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-drafts-draftId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-drafts-draftId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Draft for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-drafts-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/drafts/</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-drafts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Drafts for the resource</strong></p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
+<dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Plugin Task Parameter Type resource.</p></li>
+<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -3956,13 +3933,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a PluginParameterType resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-drafts-draftId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-drafts-draftId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Draft for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the PluginParameterType resource.</p></li>
+<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Plugin Task Parameter Type resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4025,13 +4002,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-id-draft">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-id-draft" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a PluginParameterType resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the PluginParameterType resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4117,6 +4094,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-id-draft">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-id-draft" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-id-snapshots">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}/snapshots</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-id-snapshots" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Gets the Snapshots for the resource</strong></p>
@@ -4155,29 +4155,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>snapshotId</strong> (<em>integer</em>) – Snapshot ID for the EntityType.PLUGIN_TASK_PARAMETER_TYPE resource.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the EntityType.PLUGIN_TASK_PARAMETER_TYPE resource.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-id-tags">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-id-tags" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the plugin_task_parameter_type.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4262,6 +4239,29 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dl>
 </dd></dl>
 
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-pluginParameterTypes-id-tags">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-pluginParameterTypes-id-tags" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the plugin_task_parameter_type.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http delete">
 <dt class="sig sig-object http" id="delete--api-v1-pluginParameterTypes-id-tags-tagId">
 <span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/pluginParameterTypes/{id}/tags/{tagId}</span></span><a class="headerlink" href="#delete--api-v1-pluginParameterTypes-id-tags-tagId" title="Permalink to this definition">#</a></dt>
@@ -4294,34 +4294,6 @@ snapshotId: the snapshot resource id of the artifact</p>
 <section id="id8">
 <h3>Endpoints<a class="headerlink" href="#id8" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/plugins/</span></code> namespace.</p>
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/</span></span><a class="headerlink" href="#get--api-v1-plugins-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a list of all Plugin resources</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Query Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http post">
 <dt class="sig sig-object http" id="post--api-v1-plugins-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/</span></span><a class="headerlink" href="#post--api-v1-plugins-" title="Permalink to this definition">#</a></dt>
@@ -4341,13 +4313,15 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-drafts-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/drafts/</span></span><a class="headerlink" href="#get--api-v1-plugins-drafts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Drafts for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/</span></span><a class="headerlink" href="#get--api-v1-plugins-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a list of all Plugin resources</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
 <li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
 <li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
 <li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
@@ -4385,13 +4359,16 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-drafts-draftId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-plugins-drafts-draftId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Draft for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-drafts-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/drafts/</span></span><a class="headerlink" href="#get--api-v1-plugins-drafts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Drafts for the resource</strong></p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
+<dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Plugin resource.</p></li>
+<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4454,13 +4431,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}</span></span><a class="headerlink" href="#get--api-v1-plugins-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Plugin resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-drafts-draftId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-plugins-drafts-draftId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Draft for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
+<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Plugin resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4523,13 +4500,13 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-draft">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-plugins-id-draft" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}</span></span><a class="headerlink" href="#get--api-v1-plugins-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Plugin resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4615,31 +4592,22 @@ snapshotId: the snapshot resource id of the artifact</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-files">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a list of all PluginFile resources for a Plugin resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-draft">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-plugins-id-draft" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Draft for this resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
 </ul>
 </dd>
-<dt class="field-even">Query Parameters</dt>
+<dt class="field-even">Status Codes</dt>
 <dd class="field-even"><ul class="simple">
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Status Codes</dt>
-<dd class="field-odd"><ul class="simple">
 <li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
 </ul>
 </dd>
-<dt class="field-even">Request Headers</dt>
-<dd class="field-even"><ul class="simple">
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
 <li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
 </ul>
 </dd>
@@ -4695,19 +4663,20 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-drafts-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/drafts/</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-drafts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Drafts for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-files">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a list of all PluginFile resources for a Plugin resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – </p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Query Parameters</dt>
 <dd class="field-even"><ul class="simple">
-<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
 <li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
 <li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
@@ -4749,23 +4718,30 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-drafts-draftId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-drafts-draftId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Draft for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-drafts-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/drafts/</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-drafts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Drafts for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the EntityType.PLUGIN_FILE resource.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – </p></li>
 </ul>
 </dd>
-<dt class="field-even">Status Codes</dt>
+<dt class="field-even">Query Parameters</dt>
 <dd class="field-even"><ul class="simple">
+<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Status Codes</dt>
+<dd class="field-odd"><ul class="simple">
 <li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
 </ul>
 </dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
+<dt class="field-even">Request Headers</dt>
+<dd class="field-even"><ul class="simple">
 <li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
 </ul>
 </dd>
@@ -4821,14 +4797,14 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-fileId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-fileId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a PluginFile resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-drafts-draftId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-drafts-draftId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Draft for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>fileId</strong> (<em>integer</em>) – ID for the PluginFile resource.</p></li>
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
+<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the EntityType.PLUGIN_FILE resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – </p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4893,14 +4869,14 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-fileId-draft">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}/draft</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-fileId-draft" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-fileId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-fileId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a PluginFile resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
-<li><p><strong>fileId</strong> (<em>integer</em>) – </p></li>
+<li><p><strong>fileId</strong> (<em>integer</em>) – ID for the PluginFile resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Plugin resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -4989,6 +4965,30 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-fileId-draft">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}/draft</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-fileId-draft" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+<li><p><strong>fileId</strong> (<em>integer</em>) – </p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-plugins-id-files-fileId-snapshots">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}/snapshots</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-fileId-snapshots" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Gets the Snapshots for the resource</strong></p>
@@ -5029,30 +5029,6 @@ If type is artifact then blah</p>
 <li><p><strong>snapshotId</strong> (<em>integer</em>) – ID for the Snapshot.</p></li>
 <li><p><strong>fileId</strong> (<em>integer</em>) – ID for the Plugin File.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the Plugin File.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-fileId-tags-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}/tags/</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-fileId-tags-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>fileId</strong> (<em>integer</em>) – ID for the plugin_file.</p></li>
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the plugin.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -5120,6 +5096,30 @@ If type is artifact then blah</p>
 <dt class="sig sig-object http" id="post--api-v1-plugins-id-files-fileId-tags-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}/tags/</span></span><a class="headerlink" href="#post--api-v1-plugins-id-files-fileId-tags-" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Appends one or more Tags to the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>fileId</strong> (<em>integer</em>) – ID for the plugin_file.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the plugin.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-files-fileId-tags-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/files/{fileId}/tags/</span></span><a class="headerlink" href="#get--api-v1-plugins-id-files-fileId-tags-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
@@ -5244,29 +5244,6 @@ If type is artifact then blah</p>
 </dl>
 </dd></dl>
 
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-plugins-id-tags">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-plugins-id-tags" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the plugin.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http put">
 <dt class="sig sig-object http" id="put--api-v1-plugins-id-tags">
 <span class="sig-name descname"><span class="pre">PUT</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/tags</span></span><a class="headerlink" href="#put--api-v1-plugins-id-tags" title="Permalink to this definition">#</a></dt>
@@ -5336,6 +5313,29 @@ If type is artifact then blah</p>
 </dl>
 </dd></dl>
 
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-plugins-id-tags">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-plugins-id-tags" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the plugin.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http delete">
 <dt class="sig sig-object http" id="delete--api-v1-plugins-id-tags-tagId">
 <span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/plugins/{id}/tags/{tagId}</span></span><a class="headerlink" href="#delete--api-v1-plugins-id-tags-tagId" title="Permalink to this definition">#</a></dt>
@@ -5368,35 +5368,6 @@ If type is artifact then blah</p>
 <section id="id9">
 <h3>Endpoints<a class="headerlink" href="#id9" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/queues/</span></code> namespace.</p>
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-queues-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/</span></span><a class="headerlink" href="#get--api-v1-queues-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a list of all Queue resources</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Query Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http post">
 <dt class="sig sig-object http" id="post--api-v1-queues-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/</span></span><a class="headerlink" href="#post--api-v1-queues-" title="Permalink to this definition">#</a></dt>
@@ -5416,13 +5387,16 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-queues-drafts-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/drafts/</span></span><a class="headerlink" href="#get--api-v1-queues-drafts-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Drafts for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-queues-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/</span></span><a class="headerlink" href="#get--api-v1-queues-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a list of all Queue resources</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>showDeleted</strong> (<em>boolean</em>) – Boolean indicating whether to include deleted resources in the results.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
 <li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
 <li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
 <li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
@@ -5460,13 +5434,16 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-queues-drafts-draftId">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-queues-drafts-draftId" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Draft for the resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-queues-drafts-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/drafts/</span></span><a class="headerlink" href="#get--api-v1-queues-drafts-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Drafts for the resource</strong></p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
+<dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Queue resource.</p></li>
+<li><p><strong>draftType</strong> (<em>string</em>) – The type of drafts to return: all, existing, or new.</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -5529,13 +5506,13 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-queues-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}</span></span><a class="headerlink" href="#get--api-v1-queues-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Queue resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-queues-drafts-draftId">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/drafts/{draftId}</span></span><a class="headerlink" href="#get--api-v1-queues-drafts-draftId" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Draft for the resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Queue resource.</p></li>
+<li><p><strong>draftId</strong> (<em>integer</em>) – ID for the Draft of the Queue resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -5598,13 +5575,13 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-queues-id-draft">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-queues-id-draft" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-queues-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}</span></span><a class="headerlink" href="#get--api-v1-queues-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Queue resource</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Queue resource.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -5690,6 +5667,29 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-queues-id-draft">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}/draft</span></span><a class="headerlink" href="#get--api-v1-queues-id-draft" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the Draft for this resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the resource.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-queues-id-snapshots">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}/snapshots</span></span><a class="headerlink" href="#get--api-v1-queues-id-snapshots" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Gets the Snapshots for the resource</strong></p>
@@ -5728,29 +5728,6 @@ If type is artifact then blah</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>snapshotId</strong> (<em>integer</em>) – Snapshot ID for the EntityType.QUEUE resource.</p></li>
 <li><p><strong>id</strong> (<em>integer</em>) – ID for the EntityType.QUEUE resource.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-queues-id-tags">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-queues-id-tags" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets the list of Tags for the resource</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the queue.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -5835,6 +5812,29 @@ If type is artifact then blah</p>
 </dl>
 </dd></dl>
 
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-queues-id-tags">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}/tags</span></span><a class="headerlink" href="#get--api-v1-queues-id-tags" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets the list of Tags for the resource</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the queue.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http delete">
 <dt class="sig sig-object http" id="delete--api-v1-queues-id-tags-tagId">
 <span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/queues/{id}/tags/{tagId}</span></span><a class="headerlink" href="#delete--api-v1-queues-id-tags-tagId" title="Permalink to this definition">#</a></dt>
@@ -5867,34 +5867,6 @@ If type is artifact then blah</p>
 <section id="id10">
 <h3>Endpoints<a class="headerlink" href="#id10" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/tags/</span></code> namespace.</p>
-<dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-tags-">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/tags/</span></span><a class="headerlink" href="#get--api-v1-tags-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a list of all Tags</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Query Parameters</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
-<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
-<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
-<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
-<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
-<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Status Codes</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-odd">Request Headers</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
 <dl class="http post">
 <dt class="sig sig-object http" id="post--api-v1-tags-">
 <span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/tags/</span></span><a class="headerlink" href="#post--api-v1-tags-" title="Permalink to this definition">#</a></dt>
@@ -5914,13 +5886,18 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
-<dt class="sig sig-object http" id="get--api-v1-tags-id">
-<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/tags/{id}</span></span><a class="headerlink" href="#get--api-v1-tags-id" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Gets a Tag</strong></p>
+<dt class="sig sig-object http" id="get--api-v1-tags-">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/tags/</span></span><a class="headerlink" href="#get--api-v1-tags-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a list of all Tags</strong></p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters</dt>
+<dt class="field-odd">Query Parameters</dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>id</strong> (<em>integer</em>) – ID for the Tag.</p></li>
+<li><p><strong>sortBy</strong> (<em>string</em>) – The name of the column to sort.</p></li>
+<li><p><strong>descending</strong> (<em>boolean</em>) – Boolean indicating whether to sort by descending or not.</p></li>
+<li><p><strong>search</strong> (<em>string</em>) – Search terms for the query (* and ? wildcards).</p></li>
+<li><p><strong>groupId</strong> (<em>integer</em>) – Filter results by the Group ID.</p></li>
+<li><p><strong>index</strong> (<em>integer</em>) – Starting index of the current page.</p></li>
+<li><p><strong>pageLength</strong> (<em>integer</em>) – Number of results to return per page.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes</dt>
@@ -5983,6 +5960,29 @@ If type is artifact then blah</p>
 </dd></dl>
 
 <dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-tags-id">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/tags/{id}</span></span><a class="headerlink" href="#get--api-v1-tags-id" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Gets a Tag</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>id</strong> (<em>integer</em>) – ID for the Tag.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Request Headers</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-tags-id-resources-">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/tags/{id}/resources/</span></span><a class="headerlink" href="#get--api-v1-tags-id-resources-" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Gets all Resources labeled with this Tag</strong></p>
@@ -6020,6 +6020,24 @@ If type is artifact then blah</p>
 <section id="id11">
 <h3>Endpoints<a class="headerlink" href="#id11" title="Permalink to this headline">#</a></h3>
 <p>The following is the list of endpoints under the <code class="docutils literal notranslate"><span class="pre">/api/v1/users/</span></code> namespace.</p>
+<dl class="http post">
+<dt class="sig sig-object http" id="post--api-v1-users-">
+<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/users/</span></span><a class="headerlink" href="#post--api-v1-users-" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Creates a User</strong></p>
+<dl class="field-list simple">
+<dt class="field-odd">Status Codes</dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
+</ul>
+</dd>
+<dt class="field-even">Request Headers</dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-users-">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/users/</span></span><a class="headerlink" href="#get--api-v1-users-" title="Permalink to this definition">#</a></dt>
@@ -6045,10 +6063,10 @@ If type is artifact then blah</p>
 </dl>
 </dd></dl>
 
-<dl class="http post">
-<dt class="sig sig-object http" id="post--api-v1-users-">
-<span class="sig-name descname"><span class="pre">POST</span> </span><span class="sig-name descname"><span class="pre">/api/v1/users/</span></span><a class="headerlink" href="#post--api-v1-users-" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Creates a User</strong></p>
+<dl class="http delete">
+<dt class="sig sig-object http" id="delete--api-v1-users-current">
+<span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/users/current</span></span><a class="headerlink" href="#delete--api-v1-users-current" title="Permalink to this definition">#</a></dt>
+<dd><p><strong>Deletes a Current User</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Status Codes</dt>
 <dd class="field-odd"><ul class="simple">
@@ -6067,24 +6085,6 @@ If type is artifact then blah</p>
 <dt class="sig sig-object http" id="get--api-v1-users-current">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/users/current</span></span><a class="headerlink" href="#get--api-v1-users-current" title="Permalink to this definition">#</a></dt>
 <dd><p><strong>Gets the Current User</strong></p>
-<dl class="field-list simple">
-<dt class="field-odd">Status Codes</dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><span><a class="reference external" href="https://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.2.1">200 OK</a></span> – Success</p></li>
-</ul>
-</dd>
-<dt class="field-even">Request Headers</dt>
-<dd class="field-even"><ul class="simple">
-<li><p><strong>X-Fields</strong> – An optional fields mask</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="http delete">
-<dt class="sig sig-object http" id="delete--api-v1-users-current">
-<span class="sig-name descname"><span class="pre">DELETE</span> </span><span class="sig-name descname"><span class="pre">/api/v1/users/current</span></span><a class="headerlink" href="#delete--api-v1-users-current" title="Permalink to this definition">#</a></dt>
-<dd><p><strong>Deletes a Current User</strong></p>
 <dl class="field-list simple">
 <dt class="field-odd">Status Codes</dt>
 <dd class="field-odd"><ul class="simple">
