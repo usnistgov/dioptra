@@ -21,8 +21,10 @@ functionalities for the plugin entity. The tests ensure that the plugins can be
 registered, renamed, and deleted as expected through the REST API.
 """
 
+import tarfile
 import textwrap
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -32,6 +34,7 @@ from sqlalchemy.orm import Session as DBSession
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
 from dioptra.restapi.db import models
+from dioptra.restapi.db.models.constants import resource_lock_types
 from dioptra.restapi.routes import V1_PLUGIN_PARAMETER_TYPES_ROUTE, V1_ROOT
 from dioptra.restapi.v1.shared.resource_service import _plugin_file_payload_adapter
 
@@ -1268,6 +1271,200 @@ def test_plugin_file_delete_all(
         plugin_id=registered_plugin["id"],
         expected=plugin_file_expected_list,
     )
+
+
+def test_plugin_file_delete_all_creates_plugin_snapshot(
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_plugin_with_files: dict[str, Any],
+) -> None:
+    """Test that deleting all plugin files creates a plugin snapshot without files.
+
+    Given an authenticated user and a registered plugin with plugin files, this
+    test validates the following sequence of actions:
+
+    - The user deletes all plugin files by referencing the plugin id.
+    - The latest plugin snapshot is a new snapshot without plugin files that keeps
+      the name and description of the plugin.
+    - The previous plugin snapshot still lists the deleted plugin files.
+    """
+    plugin_id = registered_plugin_with_files["plugin"]["id"]
+    plugin = dioptra_client.plugins.get_by_id(plugin_id=plugin_id).json()
+    plugin_file_ids = {plugin_file["id"] for plugin_file in plugin["files"]}
+    assert len(plugin_file_ids) == 3
+
+    response = dioptra_client.plugins.files.delete_all(plugin_id=plugin_id)
+    assert response.status_code == HTTPStatus.OK
+    assert set(response.json()["id"]) == plugin_file_ids
+
+    latest_plugin = dioptra_client.plugins.get_by_id(plugin_id=plugin_id).json()
+    assert latest_plugin["snapshot"] != plugin["snapshot"]
+    assert latest_plugin["files"] == []
+    assert latest_plugin["name"] == plugin["name"]
+    assert latest_plugin["description"] == plugin["description"]
+
+    previous_plugin = dioptra_client.plugins.snapshots.get_by_id(
+        plugin_id, snapshot_id=plugin["snapshot"]
+    ).json()
+    previous_plugin_file_ids = {
+        plugin_file["id"] for plugin_file in previous_plugin["files"]
+    }
+    assert previous_plugin_file_ids == plugin_file_ids
+
+
+def test_plugin_file_delete_all_again_keeps_plugin_snapshot(
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_plugin_with_files: dict[str, Any],
+) -> None:
+    """Test that deleting all plugin files again does not create a plugin snapshot.
+
+    Given an authenticated user and a registered plugin with plugin files, this
+    test validates the following sequence of actions:
+
+    - The user deletes all plugin files by referencing the plugin id.
+    - The user deletes all plugin files again.
+    - The second request deletes no plugin files, and the latest plugin snapshot is
+      unchanged and has no plugin files.
+    """
+    plugin_id = registered_plugin_with_files["plugin"]["id"]
+    dioptra_client.plugins.files.delete_all(plugin_id=plugin_id)
+    plugin = dioptra_client.plugins.get_by_id(plugin_id=plugin_id).json()
+
+    response = dioptra_client.plugins.files.delete_all(plugin_id=plugin_id)
+    assert response.status_code == HTTPStatus.OK
+    assert response.json()["id"] == []
+
+    latest_plugin = dioptra_client.plugins.get_by_id(plugin_id=plugin_id).json()
+    assert latest_plugin["snapshot"] == plugin["snapshot"]
+    assert latest_plugin["files"] == []
+
+
+def test_plugin_file_delete_all_repairs_stale_plugin_snapshot(
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    db_session: DBSession,
+    auth_account: dict[str, Any],
+    registered_plugin_with_files: dict[str, Any],
+) -> None:
+    """Test that deleting all plugin files repairs a snapshot listing deleted files.
+
+    Given an authenticated user and a registered plugin whose plugin files were
+    deleted without creating a new plugin snapshot, as earlier versions of this
+    endpoint did, this test validates the following sequence of actions:
+
+    - The user deletes all plugin files by referencing the plugin id.
+    - The request deletes no plugin files, and the latest plugin snapshot is a new
+      snapshot without plugin files.
+    """
+    plugin_id = registered_plugin_with_files["plugin"]["id"]
+    for key in ("plugin_file1", "plugin_file2", "plugin_file3"):
+        plugin_file_id = registered_plugin_with_files[key]["id"]
+        db_session.add(
+            models.ResourceLock(
+                resource_lock_type=resource_lock_types.DELETE,
+                resource=db_session.get(models.Resource, plugin_file_id),
+            )
+        )
+    db_session.commit()
+    plugin = dioptra_client.plugins.get_by_id(plugin_id=plugin_id).json()
+    assert len(plugin["files"]) == 3
+
+    response = dioptra_client.plugins.files.delete_all(plugin_id=plugin_id)
+    assert response.status_code == HTTPStatus.OK
+    assert response.json()["id"] == []
+
+    latest_plugin = dioptra_client.plugins.get_by_id(plugin_id=plugin_id).json()
+    assert latest_plugin["snapshot"] != plugin["snapshot"]
+    assert latest_plugin["files"] == []
+
+
+def test_plugin_file_delete_all_fails_for_deleted_plugin(
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_plugin_with_files: dict[str, Any],
+) -> None:
+    """Test that the plugin files of a deleted plugin cannot be deleted all at once.
+
+    Given an authenticated user and a registered plugin with plugin files, this
+    test validates the following sequence of actions:
+
+    - The user deletes the plugin.
+    - The user attempts to delete all plugin files by referencing the plugin id.
+    - The request fails with an appropriate response code.
+    """
+    plugin_id = registered_plugin_with_files["plugin"]["id"]
+    dioptra_client.plugins.delete_by_id(plugin_id=plugin_id)
+
+    response = dioptra_client.plugins.files.delete_all(plugin_id=plugin_id)
+    assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_plugin_file_delete_all_excludes_deleted_files_from_entrypoints(
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_plugin_with_files: dict[str, Any],
+    registered_plugin_parameter_types: dict[str, Any],
+    registered_queues: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    """Test that new entrypoints do not use plugin files deleted all at once.
+
+    Given an authenticated user and a registered plugin with plugin files, this
+    test validates the following sequence of actions:
+
+    - The user deletes all plugin files by referencing the plugin id.
+    - The user registers a plugin file that reuses the filename of a deleted one.
+    - The user registers an entrypoint that uses the plugin.
+    - The entrypoint configuration only lists the task of the new plugin file, and
+      the plugin bundle of the entrypoint only contains the new plugin file.
+    """
+    plugin = registered_plugin_with_files["plugin"]
+    filename = registered_plugin_with_files["plugin_file1"]["filename"]
+    contents = "def replacement_task() -> int:\n    return 1\n"
+    any_type_id = registered_plugin_parameter_types["any"]["id"]
+    dioptra_client.plugins.files.delete_all(plugin_id=plugin["id"])
+    response = dioptra_client.plugins.files.create(
+        plugin_id=plugin["id"],
+        filename=filename,
+        contents=contents,
+        function_tasks=[
+            {
+                "name": "replacement_task",
+                "inputParams": [],
+                "outputParams": [{"name": "result", "parameterType": any_type_id}],
+            }
+        ],
+    )
+    assert response.status_code == HTTPStatus.OK
+
+    response = dioptra_client.entrypoints.create(
+        group_id=auth_account["default_group_id"],
+        name="replacement_entrypoint",
+        task_graph="step1:\n  replacement_task: []\n",
+        queues=[registered_queues["queue1"]["id"]],
+        plugins=[plugin["id"]],
+    )
+    assert response.status_code == HTTPStatus.OK
+    entrypoint = response.json()
+
+    config = dioptra_client.entrypoints.snapshots.get_config(
+        entrypoint["id"], entrypoint["snapshot"]
+    ).json()
+    assert list(config["tasks"]) == ["replacement_task"]
+
+    bundle_path = dioptra_client.entrypoints.snapshots.get_plugins_bundle(
+        entrypoint["id"], entrypoint["snapshot"], output_dir=tmp_path
+    )
+    with tarfile.open(bundle_path, mode="r:gz") as bundle:
+        plugin_file_members = [
+            member for member in bundle.getmembers() if member.name != "manifest.json"
+        ]
+        assert [member.name for member in plugin_file_members] == [
+            f"{plugin['name']}/{filename}"
+        ]
+        bundled_file = bundle.extractfile(plugin_file_members[0])
+        assert bundled_file is not None
+        assert bundled_file.read().decode() == contents
 
 
 def test_cannot_register_existing_plugin_filename(
