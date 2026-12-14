@@ -956,15 +956,19 @@ class PluginIdFileService(object):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        stmt = select(models.Resource).filter_by(
-            resource_id=plugin_id,
-            resource_type=EntityType.PLUGIN.db_table_name,
-            is_deleted=False,
+        plugin_stmt = (
+            select(models.Plugin)
+            .join(models.Resource)
+            .where(
+                models.Plugin.resource_id == plugin_id,
+                models.Resource.is_deleted == False,  # noqa: E712
+                models.Resource.latest_snapshot_id
+                == models.Plugin.resource_snapshot_id,
+            )
         )
+        plugin = db.session.scalar(plugin_stmt)
 
-        plugin_resource = db.session.scalar(stmt)
-
-        if plugin_resource is None:
+        if plugin is None:
             raise EntityDoesNotExistError(EntityType.PLUGIN, plugin_id=plugin_id)
 
         latest_plugin_files_stmt = (
@@ -990,6 +994,17 @@ class PluginIdFileService(object):
                 )
             )
             plugin_file_ids.append(plugin_file.resource_id)
+
+        # a deletion of all plugin files creates a new plugin snapshot without files,
+        # unless the latest plugin snapshot already has none
+        if plugin.plugin_files:
+            new_plugin = models.Plugin(
+                name=plugin.name,
+                description=plugin.description,
+                resource=plugin.resource,
+                creator=current_user,
+            )
+            db.session.add(new_plugin)
 
         db.session.commit()
 
