@@ -120,7 +120,7 @@ def plugin_pluginfiles_to_bundle(
     def manifest() -> _BundleEntry:
         manifest: dict[str, Any] = {}
         for f in plugin_files:
-            entry = manifest.get(f.plugin.name, {})
+            entry = manifest.setdefault(f.plugin.name, {})
             entry["plugin_resource_snapshot_id"] = f.plugin.resource_snapshot_id
             entry[f.plugin_file.filename] = {
                 "plugin_file_resource_snapshot_id": f.plugin_file.resource_snapshot_id,
