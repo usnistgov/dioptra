@@ -20,17 +20,16 @@ from typing import Any
 
 import structlog
 from flask_login import current_user
-from injector import inject
 from structlog.stdlib import BoundLogger
 
 import dioptra.restapi.db.repository.utils as repoutils
 from dioptra.restapi.db import models
-from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
     EntityDoesNotExistError,
     InconsistentBuiltinPluginParameterTypesError,
     PluginParameterTypeMatchesBuiltinTypeError,
 )
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
@@ -39,20 +38,9 @@ from dioptra.task_engine.type_registry import BUILTIN_TYPES
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class PluginParameterTypeService(object):
+class PluginParameterTypeService(UnitOfWorkService):
     """The service methods for registering and managing plugin parameter types
     by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the plugin parameter type service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def create(
         self,
@@ -194,20 +182,9 @@ class PluginParameterTypeService(object):
         )
 
 
-class PluginParameterTypeIdService(object):
+class PluginParameterTypeIdService(UnitOfWorkService):
     """The service methods for registering and managing plugin parameter type
     by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the plugin parameter type service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
@@ -359,19 +336,8 @@ class PluginParameterTypeIdService(object):
         }
 
 
-class PluginParameterTypeNameService(object):
+class PluginParameterTypeNameService(UnitOfWorkService):
     """The service methods for managing plugin parameter types by their name."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the builtin plugin parameter type service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
@@ -408,19 +374,8 @@ class PluginParameterTypeNameService(object):
         return plugin_parameter_type
 
 
-class BuiltinPluginParameterTypeService(object):
+class BuiltinPluginParameterTypeService(UnitOfWorkService):
     """The service methods for registering the built-in plugin parameter types"""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the builtin plugin parameter type service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,

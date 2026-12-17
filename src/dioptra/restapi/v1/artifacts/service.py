@@ -26,13 +26,15 @@ from structlog.stdlib import BoundLogger
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
     DioptraError,
     JobMlflowRunNotSetError,
 )
-from dioptra.restapi.service_context import ServiceContext, ServiceContextService
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.restapi.v1.shared.job_run_store import JobRunStoreProtocol
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
@@ -65,22 +67,25 @@ def _associate_artifact_task(
         raise DioptraError("task_id must be provided if plugin_snapshot_id is provided")
 
 
-class ArtifactService(ServiceContextService):
+class ArtifactService(UnitOfWorkService):
     """The service methods for registering and managing artifacts by their unique id."""
 
     @inject
     def __init__(
         self,
-        context: ServiceContext,
+        uow: UnitOfWork,
+        job_run_store: JobRunStoreProtocol,
     ) -> None:
         """Initialize the artifact service.
 
         All arguments are provided via dependency injection.
 
         Args:
-            context: A ServiceContext instance.
+            uow: The database unit of work.
+            job_run_store: The external job run and artifact store.
         """
-        super().__init__(context)
+        super().__init__(uow)
+        self._job_run_store = job_run_store
 
     def create(
         self,
@@ -128,7 +133,7 @@ class ArtifactService(ServiceContextService):
         if job.mlflow_run is None:
             raise JobMlflowRunNotSetError
 
-        artifact_file = self._context.job_run_store.find_artifact(
+        artifact_file = self._job_run_store.find_artifact(
             run_id=job.mlflow_run.mlflow_run_id.hex, artifact_path=artifact_path
         )
 
@@ -229,22 +234,25 @@ class ArtifactService(ServiceContextService):
         return list(artifacts_dict.values()), total_num_artifacts
 
 
-class ArtifactIdService(ServiceContextService):
+class ArtifactIdService(UnitOfWorkService):
     """The service methods for retrieving artifacts by their unique id."""
 
     @inject
     def __init__(
         self,
-        context: ServiceContext,
+        uow: UnitOfWork,
+        job_run_store: JobRunStoreProtocol,
     ) -> None:
         """Initialize the artifact service.
 
         All arguments are provided via dependency injection.
 
         Args:
-            context: A ServiceContext instance.
+            uow: The database unit of work.
+            job_run_store: The external job run and artifact store.
         """
-        super().__init__(context)
+        super().__init__(uow)
+        self._job_run_store = job_run_store
 
     def get(
         self,
@@ -356,14 +364,14 @@ class ArtifactIdService(ServiceContextService):
                 relative_path=element.relative_path,
                 is_dir=element.is_dir,
             )
-            for element in self._context.job_run_store.get_artifact_file_list(
+            for element in self._job_run_store.get_artifact_file_list(
                 storage_prefix=location.storage_prefix.relative_prefix,
                 artifact_path=location.relative_path,
             )
         ]
 
 
-class ArtifactSnapshotIdService(ServiceContextService):
+class ArtifactSnapshotIdService(UnitOfWorkService):
     """The service methods for retrieving artifact snapshots by id."""
 
     def get(

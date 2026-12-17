@@ -47,7 +47,7 @@ from dioptra.restapi.errors import (
     InvalidYamlError,
     TasksNotFoundError,
 )
-from dioptra.restapi.service_context import ServiceContext, ServiceContextService
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.entrypoints.task_engine_yaml import (
@@ -175,7 +175,7 @@ def _lint_report(
     return {"valid": True, "issues": []}
 
 
-class EntrypointService(object):
+class EntrypointService(UnitOfWorkService):
     """The service methods for creating and managing entrypoints."""
 
     @inject
@@ -193,7 +193,7 @@ class EntrypointService(object):
             uow: A UnitOfWork instance
         """
         self._swaps_validation_service = swaps_validation_service
-        self._uow = uow
+        super().__init__(uow)
 
     @contextmanager
     def validate_create(self, **kwargs: Any) -> Iterator[utils.EntrypointDict]:
@@ -403,7 +403,7 @@ class EntrypointService(object):
         return list(entrypoint_dicts.values()), total_num_entrypoints
 
 
-class EntrypointIdService(ServiceContextService):
+class EntrypointIdService(UnitOfWorkService):
     """The service methods for creating and managing entrypoints by
     their unique id."""
 
@@ -411,7 +411,6 @@ class EntrypointIdService(ServiceContextService):
     def __init__(
         self,
         swaps_validation_service: SwapsValidationService,
-        context: ServiceContext,
         uow: UnitOfWork,
     ) -> None:
         """Initialize the entrypoint service.
@@ -419,9 +418,10 @@ class EntrypointIdService(ServiceContextService):
         All arguments are provided via dependency injection.
 
         Args:
+            swaps_validation_service: Validation for prospective entrypoint snapshots.
+            uow: The database unit of work.
         """
-        super().__init__(context)
-        self._uow = uow
+        super().__init__(uow)
         self._swaps_validation_service = swaps_validation_service
 
     @contextmanager
@@ -763,7 +763,7 @@ class EntrypointIdService(ServiceContextService):
         return {"status": "Success", "id": [entrypoint_id]}
 
 
-class EntrypointSnapshotIdService(ServiceContextService):
+class EntrypointSnapshotIdService(UnitOfWorkService):
     """The service methods for creating and managing entrypoints by
     their unique id."""
 
@@ -871,7 +871,7 @@ class EntrypointSnapshotIdService(ServiceContextService):
         return list(types)
 
 
-class EntrypointIdPluginsService(object):
+class EntrypointIdPluginsService(UnitOfWorkService):
     """The service methods for creating and managing entrypoints by their unique id."""
 
     @inject
@@ -889,7 +889,7 @@ class EntrypointIdPluginsService(object):
             uow: A UnitOfWork instance
         """
         self._swaps_validation_service = swaps_validation_service
-        self._uow = uow
+        super().__init__(uow)
 
     def get(
         self,
@@ -989,16 +989,16 @@ class EntrypointIdPluginsService(object):
         return _get_entrypoint_plugin_snapshots(new_entrypoint)
 
 
-class EntrypointIdPluginsIdService(ServiceContextService):
+class EntrypointIdPluginsIdService(UnitOfWorkService):
     """The service methods for creating and managing entrypoints by their unique id."""
 
     @inject
     def __init__(
         self,
         swaps_validation_service: SwapsValidationService,
-        context: ServiceContext,
+        uow: UnitOfWork,
     ) -> None:
-        super().__init__(context)
+        super().__init__(uow)
         self._swaps_validation_service = swaps_validation_service
 
     def get(
@@ -1099,7 +1099,7 @@ class EntrypointIdPluginsIdService(ServiceContextService):
         return {"status": "Success", "id": [plugin_id]}
 
 
-class EntrypointIdArtifactPluginsService(ServiceContextService):
+class EntrypointIdArtifactPluginsService(UnitOfWorkService):
     """
     The service methods for creating and managing artifact plugins for an entrypoint.
     """
@@ -1195,7 +1195,7 @@ class EntrypointIdArtifactPluginsService(ServiceContextService):
         return _get_entrypoint_artifact_plugin_snapshots(new_entrypoint)
 
 
-class EntrypointIdArtifactPluginsIdService(ServiceContextService):
+class EntrypointIdArtifactPluginsIdService(UnitOfWorkService):
     """The service methods for creating and managing the artifact plugins for a specific
     entrypoint by their unique id."""
 
@@ -1296,7 +1296,7 @@ class EntrypointIdArtifactPluginsIdService(ServiceContextService):
         return {"status": "Success", "id": [artifact_plugin_id]}
 
 
-class EntrypointIdQueuesService(ServiceContextService):
+class EntrypointIdQueuesService(UnitOfWorkService):
     """The service methods for managing queues attached to an entrypoint."""
 
     def get(self, entrypoint_id: int, **kwargs) -> list[models.Queue]:
@@ -1404,7 +1404,7 @@ class EntrypointIdQueuesService(ServiceContextService):
         return {"status": "Success", "id": queue_ids}
 
 
-class EntrypointIdQueuesIdService(ServiceContextService):
+class EntrypointIdQueuesIdService(UnitOfWorkService):
     """The service methods for removing a queue attached to an entrypoint."""
 
     def delete(self, entrypoint_id: int, queue_id, **kwargs) -> dict[str, Any]:
@@ -1427,7 +1427,7 @@ class EntrypointIdQueuesIdService(ServiceContextService):
         return {"status": "Success", "id": [queue_id]}
 
 
-class EntrypointNameService(ServiceContextService):
+class EntrypointNameService(UnitOfWorkService):
     """The service methods for managing entrypoints by their name."""
 
     def get(self, name: str, group_id: int, **kwargs) -> models.EntryPoint | None:
@@ -1448,15 +1448,8 @@ class EntrypointNameService(ServiceContextService):
         )
 
 
-class EntrypointConfigService(object):
+class EntrypointConfigService(UnitOfWorkService):
     """Service to retrieve a rendered YAML configuration for an Entrypoint."""
-
-    @inject
-    def __init__(
-        self,
-        uow: UnitOfWork,
-    ):
-        self._uow = uow
 
     def get_config(
         self,
@@ -1560,19 +1553,7 @@ class EntrypointConfigService(object):
         return config
 
 
-class DynamicGlobalParametersService(object):
-    @inject
-    def __init__(
-        self,
-        uow: UnitOfWork,
-    ) -> None:
-        """Initialize the entrypoint service.
-
-        All arguments are provided via dependency injection.
-
-        """
-        self._uow = uow
-
+class DynamicGlobalParametersService(UnitOfWorkService):
     def get_params(
         self,
         entrypoint_id: int,
@@ -1648,7 +1629,7 @@ class DynamicGlobalParametersService(object):
         }
 
 
-class SwapsValidationService(object):
+class SwapsValidationService(UnitOfWorkService):
     """Validate proposed entrypoint graphs, including swap definitions.
 
     All arguments are provided via dependency injection.
@@ -1656,10 +1637,6 @@ class SwapsValidationService(object):
     Args:
         uow: A UnitOfWork instance.
     """
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
 
     def swaps_graph_validation(
         self,
@@ -2229,20 +2206,13 @@ class SwapsValidationService(object):
         return validation_results
 
 
-class SwapsRetrievalService(object):
+class SwapsRetrievalService(UnitOfWorkService):
     """Service for retrieving available swaps for an entrypoint snapshot.
 
     Currently this implementation returns an empty mapping. It can be extended to
     introspect the entrypoint graph and plugin metadata to provide detailed swap
     information.
     """
-
-    @inject
-    def __init__(
-        self,
-        uow: UnitOfWork,
-    ) -> None:
-        self._uow = uow
 
     def get_swaps(
         self,

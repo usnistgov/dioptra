@@ -35,7 +35,7 @@ from dioptra.restapi.errors import (
     UserPasswordChangeError,
     UserPasswordError,
 )
-from dioptra.restapi.service_context import ServiceContextService
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1.groups.service import GroupMemberService
 from dioptra.restapi.v1.plugin_parameter_types.service import (
     BuiltinPluginParameterTypeService,
@@ -55,7 +55,7 @@ DEFAULT_GROUP_PERMISSIONS: Final[dict[str, Any]] = {
 DAYS_TO_EXPIRE_PASSWORD_DEFAULT: Final[int] = 365
 
 
-class UserService(object):
+class UserService(UnitOfWorkService):
     """The service methods used for creating and managing user accounts."""
 
     @inject
@@ -82,7 +82,7 @@ class UserService(object):
         self._builtin_plugin_parameter_type_service = (
             builtin_plugin_parameter_type_service
         )
-        self._uow = uow
+        super().__init__(uow)
 
     def create(
         self,
@@ -192,7 +192,7 @@ class UserService(object):
         return default_group
 
 
-class UserIdService(object):
+class UserIdService(UnitOfWorkService):
     """The service methods used to manage a user by ID."""
 
     @inject
@@ -208,7 +208,7 @@ class UserIdService(object):
             uow: A UnitOfWork instance
         """
         self._user_password_service = user_password_service
-        self._uow = uow
+        super().__init__(uow)
 
     def get(
         self, user_id: int, error_if_not_found: bool = False, **kwargs
@@ -275,7 +275,7 @@ class UserIdService(object):
         )
 
 
-class UserCurrentService(object):
+class UserCurrentService(UnitOfWorkService):
     """The service methods used to manage the current user."""
 
     @inject
@@ -296,7 +296,7 @@ class UserCurrentService(object):
         """
         self._user_id_service = user_id_service
         self._user_password_service = user_password_service
-        self._uow = uow
+        super().__init__(uow)
 
     def get(self, **kwargs) -> models.User:
         """Fetch information about the current user.
@@ -374,7 +374,7 @@ class UserCurrentService(object):
         )
 
 
-class UserPasswordService(object):
+class UserPasswordService(UnitOfWorkService):
     """The service methods used to manage user passwords."""
 
     @inject
@@ -392,7 +392,7 @@ class UserPasswordService(object):
             uow: A UnitOfWork instance
         """
         self._password_service = password_service
-        self._uow = uow
+        super().__init__(uow)
 
     def authenticate(
         self,
@@ -500,7 +500,7 @@ class UserPasswordService(object):
         return self._password_service.hash(password=password, log=log)
 
 
-class UserLoaderService(ServiceContextService):
+class UserLoaderService(UnitOfWorkService):
     """Service used by Flask-Login to load users from session state."""
 
     def load(self, user_id: str) -> models.User | None:

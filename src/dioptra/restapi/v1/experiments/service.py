@@ -24,7 +24,7 @@ from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils import DeletionPolicy
-from dioptra.restapi.service_context import ServiceContextService
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
@@ -32,7 +32,7 @@ from dioptra.restapi.v1.shared.search_parser import parse_search_text
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class ExperimentService(ServiceContextService):
+class ExperimentService(UnitOfWorkService):
     """The service methods for registering and managing experiments by their unique
     id."""
 
@@ -168,7 +168,7 @@ class ExperimentService(ServiceContextService):
         return list(experiments_dict.values()), total_num_experiments
 
 
-class ExperimentIdService(ServiceContextService):
+class ExperimentIdService(UnitOfWorkService):
     """The service methods for registering and managing experiments by their unique
     id.
     """
@@ -284,7 +284,7 @@ class ExperimentIdService(ServiceContextService):
         return {"status": "Success", "id": [experiment_id]}
 
 
-class ExperimentIdEntrypointsService(ServiceContextService):
+class ExperimentIdEntrypointsService(UnitOfWorkService):
     """The service methods for managing entrypoints attached to an experiment."""
 
     def get(self, experiment_id: int, **kwargs) -> list[models.EntryPoint]:
@@ -402,7 +402,7 @@ class ExperimentIdEntrypointsService(ServiceContextService):
         return {"status": "Success", "id": entrypoint_ids}
 
 
-class ExperimentIdEntrypointsIdService(ServiceContextService):
+class ExperimentIdEntrypointsIdService(UnitOfWorkService):
     """The service methods for removing a entrypoint attached to an experiment."""
 
     def delete(self, experiment_id: int, entrypoint_id, **kwargs) -> dict[str, Any]:

@@ -14,31 +14,19 @@
 #
 # ACCESS THE FULL CC BY 4.0 LICENSE HERE:
 # https://creativecommons.org/licenses/by/4.0/legalcode
-from dataclasses import dataclass
-
 from injector import inject
 
 from dioptra.restapi.db.unit_of_work import UnitOfWork
-from dioptra.restapi.v1.shared.job_queue import JobQueueProtocol
-from dioptra.restapi.v1.shared.job_run_store import JobRunStoreProtocol
 
 
-@dataclass
-class ServiceContext:
-    uow: UnitOfWork
-    job_queue: JobQueueProtocol
-    job_run_store: JobRunStoreProtocol
-
-
-class ServiceContextService:
+class UnitOfWorkService:
     @inject
-    def __init__(self, context: ServiceContext) -> None:
-        """Initialize the service context service.
+    def __init__(self, uow: UnitOfWork) -> None:
+        """Initialize a service with its database unit of work.
 
         All arguments are provided via dependency injection.
 
         Args:
-            context: A ServiceContext instance.
+            uow: The database unit of work.
         """
-        self._context = context
-        self._uow = context.uow
+        self._uow = uow

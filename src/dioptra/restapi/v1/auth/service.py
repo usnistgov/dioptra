@@ -32,13 +32,14 @@ from dioptra.restapi.errors import (
     UserDoesNotExistError,
     UserPasswordError,
 )
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1.shared.password_service import PasswordService
 from dioptra.restapi.v1.users.service import UserPasswordService
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class AuthService(object):
+class AuthService(UnitOfWorkService):
     """The service methods for user logins and logouts."""
 
     @inject
@@ -58,7 +59,7 @@ class AuthService(object):
             password_service: The password hashing and verification service.
         """
         self._user_password_service = user_password_service
-        self._uow = uow
+        super().__init__(uow)
         self._password_service = password_service
 
     def login(
