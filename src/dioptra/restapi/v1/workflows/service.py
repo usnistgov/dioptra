@@ -44,6 +44,7 @@ from dioptra.restapi.errors import (
     ImportFailedError,
     UnexpectedImportError,
 )
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.utils import read_json_file, validate_resource_name
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.entrypoints.service import (
@@ -1199,7 +1200,7 @@ class ResourceImportService(object):
             )
 
 
-class DraftCommitService(object):
+class DraftCommitService(UnitOfWorkService):
     """The service methods for commiting a Draft as a new ResourceSnapshot."""
 
     @inject
@@ -1220,7 +1221,7 @@ class DraftCommitService(object):
         """
         self._resource_service = resource_service
         self._resource_id_service = resource_id_service
-        self._uow = uow
+        super().__init__(uow)
 
     def commit_draft(self, draft_id: int, **kwargs) -> dict:
         """Commit the Draft as a new ResourceSnapshot

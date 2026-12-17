@@ -44,7 +44,7 @@ from dioptra.restapi.errors import (
     SwapChoiceError,
     UnspecifiedSwapsError,
 )
-from dioptra.restapi.service_context import ServiceContext, ServiceContextService
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.entrypoints.service import (
@@ -52,6 +52,7 @@ from dioptra.restapi.v1.entrypoints.service import (
     SwapsRetrievalService,
     _get_required_globals,
 )
+from dioptra.restapi.v1.shared.job_queue import JobQueueProtocol
 from dioptra.restapi.v1.shared.job_run_store import JobRunStoreProtocol
 from dioptra.restapi.v1.shared.rq_service import JobEnqueueRejectedError
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
@@ -130,7 +131,8 @@ def _rollback_job_changes(uow: UnitOfWork, log: BoundLogger) -> bool:
 
 
 def _enqueue_committed_job(
-    context: ServiceContext,
+    uow: UnitOfWork,
+    job_queue: JobQueueProtocol,
     job: models.Job,
     job_id: int,
     experiment_id: int,
@@ -140,7 +142,7 @@ def _enqueue_committed_job(
 ) -> None:
     """Submit a committed job, distinguishing rejection from uncertain delivery."""
     try:
-        context.job_queue.submit(
+        job_queue.submit(
             job_id=job_id,
             experiment_id=experiment_id,
             queue=queue_name,
@@ -154,8 +156,8 @@ def _enqueue_committed_job(
         )
         reason = f"{error} ({type(error.__cause__).__name__})"
         try:
-            context.uow.job_repo.add_status_snapshot(job, "failed", current_user)
-            context.uow.job_repo.add_logs(
+            uow.job_repo.add_status_snapshot(job, "failed", current_user)
+            uow.job_repo.add_logs(
                 job_id,
                 [
                     JobLogRecord(
@@ -165,14 +167,14 @@ def _enqueue_committed_job(
                     )
                 ],
             )
-            context.uow.commit()
+            uow.commit()
         except Exception as persistence_error:
             log.error(
                 "Could not record queue rejection",
                 job_id=job_id,
                 error_type=type(persistence_error).__name__,
             )
-            _rollback_job_changes(context.uow, log)
+            _rollback_job_changes(uow, log)
         raise DioptraServerError(
             f"Job {job_id} was saved but could not be queued.",
             detail={"jobId": job_id, "submissionOutcome": "not_queued"},
@@ -191,7 +193,9 @@ def _enqueue_committed_job(
 
 
 def _create_job(
-    context: ServiceContext,
+    uow: UnitOfWork,
+    job_queue: JobQueueProtocol,
+    job_run_store: JobRunStoreProtocol,
     swaps_retrieval_service: SwapsRetrievalService,
     experiment_id: int,
     queue_id: int,
@@ -204,8 +208,6 @@ def _create_job(
     swaps: list[dict[str, str]] | None,
     log: BoundLogger,
 ) -> utils.JobDict:
-    uow = context.uow
-
     status = "queued"
 
     experiment = uow.experiment_repo.get_one(experiment_id, DeletionPolicy.NOT_DELETED)
@@ -287,7 +289,7 @@ def _create_job(
     coerce_entrypoint_param_types(entrypoint_parameter_values)
 
     entrypoint_artifact_values = _create_entrypoint_artifact_values(
-        context=context,
+        uow=uow,
         artifact_value_ids=artifact_value_ids,
         entrypoint=entrypoint,
         job_resource=job_resource,
@@ -308,13 +310,13 @@ def _create_job(
 
     uow.job_repo.create(new_job)
     queue_name = queue.name
-    with job_run_transaction(context.job_run_store, uow, log) as run_id:
+    with job_run_transaction(job_run_store, uow, log) as run_id:
         uow.flush()
         job_id = new_job.resource_id
         uow.job_repo.add_mlflow_run(job_id, run_id)
 
     _enqueue_committed_job(
-        context, new_job, job_id, experiment_id, queue_name, timeout, log
+        uow, job_queue, new_job, job_id, experiment_id, queue_name, timeout, log
     )
 
     log.debug(
@@ -333,13 +335,12 @@ def _create_job(
 
 
 def _create_entrypoint_artifact_values(
-    context: ServiceContext,
+    uow: UnitOfWork,
     artifact_value_ids: dict[str, dict[str, int]],
     entrypoint: models.EntryPoint,
     job_resource: models.Resource,
     log: BoundLogger,
 ) -> list[models.EntryPointArtifactParameterValue]:
-    uow = context.uow
     invalid_artifact_params = set(artifact_value_ids.keys())
     missing_artifact_params: list[str] = []
     entrypoint_artifact_values: list[models.EntryPointArtifactParameterValue] = []
@@ -445,16 +446,20 @@ def _build_job_swaps(
     return job_swaps
 
 
-class JobService(ServiceContextService):
+class JobService(UnitOfWorkService):
     """The service methods for registering and managing jobs by their unique id."""
 
     @inject
     def __init__(
         self,
-        context: ServiceContext,
+        uow: UnitOfWork,
+        job_queue: JobQueueProtocol,
+        job_run_store: JobRunStoreProtocol,
         swaps_retrieval_service: SwapsRetrievalService,
     ) -> None:
-        super().__init__(context)
+        super().__init__(uow)
+        self._job_queue = job_queue
+        self._job_run_store = job_run_store
         self._swaps_retrieval_service = swaps_retrieval_service
 
     def create(
@@ -494,7 +499,9 @@ class JobService(ServiceContextService):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
         return _create_job(
-            context=self._context,
+            uow=self._uow,
+            job_queue=self._job_queue,
+            job_run_store=self._job_run_store,
             swaps_retrieval_service=self._swaps_retrieval_service,
             experiment_id=experiment_id,
             queue_id=queue_id,
@@ -572,16 +579,16 @@ class JobService(ServiceContextService):
         )
 
 
-class JobIdService(ServiceContextService):
+class JobIdService(UnitOfWorkService):
     """The service methods for registering and managing jobs by their unique id."""
 
     @inject
     def __init__(
         self,
-        context: ServiceContext,
+        uow: UnitOfWork,
         swaps_retrieval_service: SwapsRetrievalService,
     ) -> None:
-        super().__init__(context)
+        super().__init__(uow)
         self._swaps_retrieval_service = swaps_retrieval_service
 
     def get(self, job_id: int, **kwargs) -> utils.JobDict:
@@ -676,16 +683,16 @@ class JobIdService(ServiceContextService):
         return job.entry_point_job.entry_point_artifact_parameter_values
 
 
-class JobConfigService(ServiceContextService):
+class JobConfigService(UnitOfWorkService):
     """Service to retrieve the rendered YAML configuration for a Job."""
 
     @inject
     def __init__(
         self,
-        context: ServiceContext,
+        uow: UnitOfWork,
         entrypoint_config_service: EntrypointConfigService,
     ) -> None:
-        super().__init__(context)
+        super().__init__(uow)
         self._entrypoint_config_service = entrypoint_config_service
 
     def get(self, job_id: int, **kwargs) -> dict[str, Any]:
@@ -715,7 +722,7 @@ class JobConfigService(ServiceContextService):
         return rendered
 
 
-class JobIdStatusService(ServiceContextService):
+class JobIdStatusService(UnitOfWorkService):
     """The service methods for retrieving the status of a job by unique id."""
 
     def get(self, job_id: int, **kwargs) -> dict[str, Any]:
@@ -735,7 +742,7 @@ class JobIdStatusService(ServiceContextService):
         return {"status": job.status, "id": job.resource_id}
 
 
-class JobIdMetricsService(ServiceContextService):
+class JobIdMetricsService(UnitOfWorkService):
     """The service methods for retrieving the metrics of a job by unique id."""
 
     def get(self, job_id: int, **kwargs) -> list[dict[str, Any]]:
@@ -813,7 +820,7 @@ class JobIdMetricsService(ServiceContextService):
         }
 
 
-class JobIdMetricsSnapshotsService(ServiceContextService):
+class JobIdMetricsSnapshotsService(UnitOfWorkService):
     """The service methods for retrieving the historical metrics of a
     job by unique id and metric name."""
 
@@ -864,17 +871,21 @@ class JobIdMetricsSnapshotsService(ServiceContextService):
         return metrics_page, total_num_metrics
 
 
-class ExperimentJobService(ServiceContextService):
+class ExperimentJobService(UnitOfWorkService):
     """The service methods for submitting and retrieving jobs within an experiment
     namespace."""
 
     @inject
     def __init__(
         self,
-        context: ServiceContext,
+        uow: UnitOfWork,
+        job_queue: JobQueueProtocol,
+        job_run_store: JobRunStoreProtocol,
         swaps_retrieval_service: SwapsRetrievalService,
     ) -> None:
-        super().__init__(context)
+        super().__init__(uow)
+        self._job_queue = job_queue
+        self._job_run_store = job_run_store
         self._swaps_retrieval_service = swaps_retrieval_service
 
     def create(
@@ -909,7 +920,9 @@ class ExperimentJobService(ServiceContextService):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
         return _create_job(
-            context=self._context,
+            uow=self._uow,
+            job_queue=self._job_queue,
+            job_run_store=self._job_run_store,
             swaps_retrieval_service=self._swaps_retrieval_service,
             experiment_id=experiment_id,
             queue_id=queue_id,
@@ -986,17 +999,17 @@ class ExperimentJobService(ServiceContextService):
         )
 
 
-class ExperimentJobIdService(ServiceContextService):
+class ExperimentJobIdService(UnitOfWorkService):
     """The service methods for getting or deleting a specific job within an experiment
     namespace."""
 
     @inject
     def __init__(
         self,
-        context: ServiceContext,
+        uow: UnitOfWork,
         swaps_retrieval_service: SwapsRetrievalService,
     ) -> None:
-        super().__init__(context)
+        super().__init__(uow)
         self._swaps_retrieval_service = swaps_retrieval_service
 
     def get(self, experiment_id: int, job_id: int, **kwargs) -> utils.JobDict:
@@ -1053,7 +1066,7 @@ class ExperimentJobIdService(ServiceContextService):
         return {"status": "Success", "id": [job_id]}
 
 
-class ExperimentJobIdStatusService(ServiceContextService):
+class ExperimentJobIdStatusService(UnitOfWorkService):
     """The service methods for retrieving the status of a job by unique id."""
 
     def get(
@@ -1117,7 +1130,7 @@ class ExperimentJobIdStatusService(ServiceContextService):
         return {"status": new_job.status, "id": job_id}
 
 
-class ExperimentJobIdMlflowrunService(ServiceContextService):
+class ExperimentJobIdMlflowrunService(UnitOfWorkService):
     """The service methods for managing the mlflow run id of a job by unique id."""
 
     def get(self, experiment_id: int, job_id: int, **kwargs) -> dict[str, Any]:
@@ -1141,7 +1154,7 @@ class ExperimentJobIdMlflowrunService(ServiceContextService):
         return {"mlflow_run_id": mlflow_run_id}
 
 
-class JobIdMlflowrunService(ServiceContextService):
+class JobIdMlflowrunService(UnitOfWorkService):
     """The service methods for managing the mlflow run id of a job by unique id."""
 
     def get(self, job_id: int, **kwargs) -> str | None:
@@ -1165,7 +1178,7 @@ class JobIdMlflowrunService(ServiceContextService):
         return job.mlflow_run.mlflow_run_id.hex if job.mlflow_run is not None else None
 
 
-class ExperimentMetricsService(ServiceContextService):
+class ExperimentMetricsService(UnitOfWorkService):
     """The service methods for retrieving metrics attached to jobs in the experiment."""
 
     def get(
@@ -1227,7 +1240,7 @@ class ExperimentMetricsService(ServiceContextService):
         return metrics_for_jobs, total_num_jobs
 
 
-class JobLogService(ServiceContextService):
+class JobLogService(UnitOfWorkService):
     def add_logs(
         self, job_resource_id: int, records: Iterable[dict[str, Any]], **kwargs
     ) -> list[dict[str, Any]]:

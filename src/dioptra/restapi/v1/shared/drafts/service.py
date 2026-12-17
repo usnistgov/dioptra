@@ -36,12 +36,13 @@ from dioptra.restapi.errors import (
     InvalidDraftBaseResourceSnapshotError,
     MalformedDraftResourceError,
 )
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1.entity_types import EntityType
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class ResourceDraftsService(object):
+class ResourceDraftsService(UnitOfWorkService):
     """The service methods for managing resource drafts."""
 
     @inject
@@ -60,7 +61,7 @@ class ResourceDraftsService(object):
         """
         self._resource_type = resource_type
         self._base_resource_type = base_resource_type
-        self._uow = uow
+        super().__init__(uow)
 
     def get(
         self,
@@ -165,7 +166,7 @@ class ResourceDraftsService(object):
         return draft
 
 
-class ResourceDraftsIdService(object):
+class ResourceDraftsIdService(UnitOfWorkService):
     """The service methods for managing a specific resource draft."""
 
     @inject
@@ -183,7 +184,7 @@ class ResourceDraftsIdService(object):
             uow: A UnitOfWork object
         """
         self._resource_type = resource_type
-        self._uow = uow
+        super().__init__(uow)
 
     def get(
         self,
@@ -295,7 +296,7 @@ class ResourceDraftsIdService(object):
         return {"status": "Success", "id": [draft_id]}
 
 
-class ResourceIdDraftService(object):
+class ResourceIdDraftService(UnitOfWorkService):
     """The service methods for managing the draft for an existing resource."""
 
     @inject
@@ -307,7 +308,7 @@ class ResourceIdDraftService(object):
     ):
         self._resource_type = resource_type
         self._base_resource_type = base_resource_type
-        self._uow = uow
+        super().__init__(uow)
 
     def get(
         self,
