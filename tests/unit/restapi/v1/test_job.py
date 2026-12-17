@@ -1936,6 +1936,41 @@ def test_delete_job(
     )
 
 
+def test_scoped_job_delete_is_idempotent_and_scoped(
+    dioptra_client, auth_account, registered_jobs, registered_experiments
+):
+    job = registered_jobs["job1"]
+    job_id = job["id"]
+    experiment_id = job["experiment"]["id"]
+    other_experiment_id = next(
+        experiment["id"]
+        for experiment in registered_experiments.values()
+        if experiment["id"] != experiment_id
+    )
+    assert dioptra_client.jobs.delete_by_id(job_id).status_code == HTTPStatus.OK
+    before = dioptra_client.jobs.get_by_id(job_id).json()
+    assert before["deleted"] is True
+
+    assert (
+        dioptra_client.experiments.jobs.delete_by_id(
+            other_experiment_id, job_id
+        ).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    assert (
+        dioptra_client.experiments.jobs.delete_by_id(experiment_id, job_id).status_code
+        == HTTPStatus.OK
+    )
+    assert dioptra_client.jobs.delete_by_id(job_id).status_code == HTTPStatus.OK
+    assert dioptra_client.jobs.get_by_id(job_id).json() == before
+    assert (
+        dioptra_client.experiments.jobs.delete_by_id(
+            experiment_id, 999999999
+        ).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+
+
 def test_delete_job_rejects_queue_id(
     dioptra_client: DioptraClient[DioptraResponseProtocol],
     auth_account: dict[str, Any],

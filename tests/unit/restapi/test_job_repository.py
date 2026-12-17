@@ -147,6 +147,24 @@ class TestJobCreate:
         with pytest.raises(errors.EntityNotRegisteredError):
             job_repo.create(job)
 
+    @pytest.mark.parametrize("resource_index", [0, 1, 2])
+    def test_job_create_rejects_deleted_dependencies(
+        self,
+        db_session,
+        account,
+        job_repo,
+        experiment_with_dependencies,
+        resource_index,
+    ):
+        experiment, entrypoint, queue = experiment_with_dependencies
+        resource = experiment_with_dependencies[resource_index].resource
+        db_session.add(models.ResourceLock(resource_lock_types.DELETE, resource))
+        db_session.commit()
+        job = make_job(account.user, account.group, experiment, entrypoint, queue)
+
+        with pytest.raises(errors.EntityDeletedError):
+            job_repo.create(job)
+
     def test_job_create_checks_existence_before_registration(
         self, db_session, account, fake_data, job_repo, experiment_with_dependencies
     ):
