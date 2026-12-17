@@ -118,17 +118,58 @@ def create_plugin_with_files(
     plugin_repo.create(plugin)
     db_session.commit()
 
-    plugin_files = []
     for filename in filenames:
         plugin_file = make_plugin_file(account.user, account.group, filename=filename)
-        plugin_repo.create_file(plugin_file, plugin.resource_id)
-        plugin_files.append(plugin_file)
-    db_session.commit()
-
-    plugin_repo.associate_plugin_files(plugin, plugin_files)
-    db_session.commit()
+        plugin = plugin_repo.create_file(plugin_file, plugin)
+        db_session.commit()
 
     return plugin_repo.get_one(plugin.resource_id, utils.DeletionPolicy.NOT_DELETED)
+
+
+def file_bindings(plugin: models.Plugin) -> dict[int, int]:
+    """Map each bound file resource to its exact snapshot."""
+    return {file.resource_id: file.resource_snapshot_id for file in plugin.plugin_files}
+
+
+def test_plugin_file_mutations_publish_complete_snapshots(
+    db_session, account, plugin_repo
+):
+    """Repository operations own file-set changes and preserve historical bindings."""
+    original = create_plugin_with_files(db_session, plugin_repo, account)
+    original_files = file_bindings(original)
+    added = make_plugin_file(account.user, account.group, filename="added.py")
+    created = plugin_repo.create_file(added, original)
+    db_session.commit()
+    created_files = original_files | {added.resource_id: added.resource_snapshot_id}
+    assert file_bindings(created) == created_files
+
+    updated = make_plugin_file_snapshot(added, filename="renamed.py")
+    modified = plugin_repo.create_file_snapshot(updated, created)
+    db_session.commit()
+    modified_files = original_files | {added.resource_id: updated.resource_snapshot_id}
+    assert file_bindings(modified) == modified_files
+
+    renamed = models.Plugin(
+        name="renamed_plugin",
+        description="new metadata",
+        resource=modified.resource,
+        creator=account.user,
+    )
+    plugin_repo.create_snapshot(renamed)
+    db_session.commit()
+    assert file_bindings(renamed) == modified_files
+
+    plugin_repo.delete_file(renamed, updated, account.user)
+    db_session.commit()
+    removed = plugin_repo.get_one(renamed.resource_id, utils.DeletionPolicy.NOT_DELETED)
+    assert file_bindings(removed) == original_files
+    assert file_bindings(created) == created_files
+    assert plugin_repo.get_one_file(
+        original.resource_id, added.resource_id, utils.DeletionPolicy.ANY
+    ).resource.is_deleted
+    replacement = make_plugin_file(account.user, account.group, filename="renamed.py")
+    plugin_repo.create_file(replacement, removed)
+    db_session.commit()
 
 
 # ============================================================================
@@ -818,9 +859,7 @@ def test_plugin_create_file_and_associate(db_session: DBSession, account, plugin
     db_session.commit()
     plugin_file = make_plugin_file(account.user, account.group)
 
-    plugin_repo.create_file(plugin_file, plugin.resource_id)
-    db_session.commit()
-    plugin_repo.associate_plugin_files(plugin, [plugin_file])
+    plugin_repo.create_file(plugin_file, plugin)
     db_session.commit()
 
     result = plugin_repo.get_one_file(
@@ -942,7 +981,7 @@ def test_plugin_create_file_duplicate_filename_same_plugin(
     duplicate = make_plugin_file(account.user, account.group, filename="duplicate.py")
 
     with pytest.raises(errors.EntityExistsError):
-        plugin_repo.create_file(duplicate, plugin.resource_id)
+        plugin_repo.create_file(duplicate, plugin)
 
 
 def test_plugin_create_file_duplicate_filename_different_plugin(
@@ -967,9 +1006,7 @@ def test_plugin_create_file_duplicate_filename_different_plugin(
         account.group,
         filename="shared.py",
     )
-    plugin_repo.create_file(plugin2_file, plugin2_resource_id)
-    db_session.commit()
-    plugin_repo.associate_plugin_files(plugin2, [plugin2_file])
+    plugin_repo.create_file(plugin2_file, plugin2)
     db_session.commit()
     plugin2_file_id = plugin2_file.resource_id
 
@@ -1045,10 +1082,12 @@ def test_plugin_get_one_file_historical_membership(
     plugin = create_plugin_with_files(db_session, plugin_repo, account)
     plugin_file = plugin.plugin_files[0]
     new_plugin = make_plugin_snapshot(plugin)
-    plugin_repo.create_snapshot(new_plugin)
+    plugin_repo.create_snapshot(new_plugin, [])
     db_session.commit()
     if file_deleted:
-        plugin_repo.delete_file(plugin_file)
+        db_session.add(
+            models.ResourceLock(resource_lock_types.DELETE, plugin_file.resource)
+        )
     if parent_deleted:
         plugin_repo.delete(plugin)
     db_session.commit()
@@ -1145,11 +1184,7 @@ def test_plugin_create_file_snapshot_success(
         utils.DeletionPolicy.NOT_DELETED,
     )
     snapshot = make_plugin_file_snapshot(plugin_file, contents="# updated")
-    plugin_snapshot = make_plugin_snapshot(plugin)
-
-    plugin_repo.create_snapshot(plugin_snapshot)
-    plugin_repo.create_file_snapshot(snapshot, plugin.resource_id)
-    plugin_repo.associate_plugin_files(plugin_snapshot, [snapshot])
+    plugin_repo.create_file_snapshot(snapshot, plugin)
     db_session.commit()
 
     latest = plugin_repo.get_one_file(
@@ -1208,7 +1243,7 @@ def test_plugin_create_file_snapshot_duplicate_filename(
     snapshot = make_plugin_file_snapshot(plugin_file, filename="alpha.py")
 
     with pytest.raises(errors.EntityExistsError):
-        plugin_repo.create_file_snapshot(snapshot, plugin.resource_id)
+        plugin_repo.create_file_snapshot(snapshot, plugin)
 
 
 def test_plugin_create_file_snapshot_same_filename_allowed(
@@ -1218,7 +1253,7 @@ def test_plugin_create_file_snapshot_same_filename_allowed(
     plugin_file = plugin.plugin_files[0]
     snapshot = make_plugin_file_snapshot(plugin_file, contents="# updated")
 
-    plugin_repo.create_file_snapshot(snapshot, plugin.resource_id)
+    plugin_repo.create_file_snapshot(snapshot, plugin)
     db_session.commit()
 
     result = db_session.get(models.PluginFile, snapshot.resource_snapshot_id)
@@ -1283,9 +1318,13 @@ def test_plugin_file_listing_across_snapshots_and_deletion(
     )
     files = list(plugin.plugin_files)
     for _ in range(2):
-        snapshot = make_plugin_snapshot(plugin)
+        snapshot = models.Plugin(
+            name=plugin.name,
+            description=plugin.description,
+            resource=plugin.resource,
+            creator=account.user,
+        )
         plugin_repo.create_snapshot(snapshot)
-        plugin_repo.associate_plugin_files(snapshot, files)
         db_session.commit()
         plugin = snapshot
 
@@ -1296,11 +1335,9 @@ def test_plugin_file_listing_across_snapshots_and_deletion(
         assert count == 2
         assert [file.filename for file in result] == [filename]
 
-    snapshot = make_plugin_snapshot(plugin)
-    plugin_repo.create_snapshot(snapshot)
-    plugin_repo.associate_plugin_files(snapshot, [files[1]])
-    plugin_repo.delete_file(files[0])
+    plugin_repo.delete_file(plugin, files[0], account.user)
     db_session.commit()
+    plugin = plugin_repo.get_one(plugin.resource_id, utils.DeletionPolicy.NOT_DELETED)
 
     for policy, expected in (
         (utils.DeletionPolicy.NOT_DELETED, ["beta.py"]),
@@ -1313,7 +1350,7 @@ def test_plugin_file_listing_across_snapshots_and_deletion(
         assert [file.filename for file in result] == expected
 
     replacement = make_plugin_file(account.user, account.group, filename="alpha.py")
-    plugin_repo.create_file(replacement, plugin.resource_id)
+    plugin_repo.create_file(replacement, plugin)
     db_session.commit()
 
 
@@ -1326,7 +1363,7 @@ def test_plugin_file_rename_rejects_duplicate_filename(
     files = sorted(plugin.plugin_files, key=lambda file: file.filename)
     snapshot = make_plugin_file_snapshot(files[1], filename="alpha.py")
     with pytest.raises(errors.EntityExistsError):
-        plugin_repo.create_file_snapshot(snapshot, plugin.resource_id)
+        plugin_repo.create_file_snapshot(snapshot, plugin)
 
 
 def test_plugin_get_by_filters_paged_files_with_filters(
@@ -1516,10 +1553,64 @@ def test_plugin_delete_file_success(db_session: DBSession, account, plugin_repo)
     plugin = create_plugin_with_files(db_session, plugin_repo, account)
     plugin_file = plugin.plugin_files[0]
 
-    plugin_repo.delete_file(plugin_file)
+    plugin_repo.delete_file(plugin, plugin_file, account.user)
     db_session.commit()
 
     assert plugin_file.resource.is_deleted
+
+
+@pytest.mark.parametrize(
+    ("delete_plugin", "commit"),
+    [
+        pytest.param(False, False, id="delete-files-rollback"),
+        pytest.param(False, True, id="delete-files-commit"),
+        pytest.param(True, False, id="delete-plugin-rollback"),
+        pytest.param(True, True, id="delete-plugin-commit"),
+    ],
+)
+def test_plugin_bulk_deletion_is_atomic(
+    db_session, account, plugin_repo, delete_plugin, commit
+):
+    plugin = create_plugin_with_files(db_session, plugin_repo, account)
+    plugin_id = plugin.resource_id
+    original_snapshot_id = plugin.resource_snapshot_id
+    files = list(plugin.plugin_files)
+    original_file_ids = {file.resource_snapshot_id for file in files}
+    snapshot_count = (
+        db_session.query(models.Plugin).filter_by(resource_id=plugin_id).count()
+    )
+
+    if delete_plugin:
+        plugin_repo.delete(plugin_id)
+    else:
+        plugin_repo.delete_files(plugin, account.user)
+    db_session.flush()
+    if commit:
+        db_session.commit()
+    else:
+        db_session.rollback()
+    db_session.expire_all()
+
+    current = plugin_repo.get_one(plugin_id, utils.DeletionPolicy.ANY)
+    assert current.resource.is_deleted is (commit and delete_plugin)
+    assert all(file.resource.is_deleted is commit for file in files)
+    assert {
+        file.resource_snapshot_id for file in plugin.plugin_files
+    } == original_file_ids
+    assert db_session.query(models.Plugin).filter_by(
+        resource_id=plugin_id
+    ).count() == snapshot_count + int(commit and not delete_plugin)
+    if commit and not delete_plugin:
+        assert current.resource_snapshot_id != original_snapshot_id
+        assert current.plugin_files == []
+        plugin_repo.delete_files(current, account.user)
+        db_session.commit()
+        assert (
+            db_session.query(models.Plugin).filter_by(resource_id=plugin_id).count()
+            == snapshot_count + 1
+        )
+    else:
+        assert current.resource_snapshot_id == original_snapshot_id
 
 
 # endregion

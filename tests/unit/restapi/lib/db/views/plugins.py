@@ -72,16 +72,15 @@ def get_latest_plugin_files(
     if not rows:
         return []
 
-    resource_ids = [row[1] for row in rows]
+    snapshot_ids = [row[1] for row in rows]
     resource_snapshots = (
-        session.query(models.ResourceSnapshot)
+        session.query(models.PluginFile)
         .filter(
-            models.ResourceSnapshot.resource_id.in_(resource_ids),
-            models.ResourceSnapshot.resource_type == "plugin_file",
+            models.PluginFile.resource_snapshot_id.in_(snapshot_ids),
         )
         .all()
     )
 
-    snapshot_map = {rs.resource_id: rs for rs in resource_snapshots}
+    snapshot_map = {rs.resource_snapshot_id: rs for rs in resource_snapshots}
 
-    return [snapshot_map[row[1]] for row in rows if row[1] in snapshot_map]
+    return [snapshot_map[snapshot_id] for snapshot_id in snapshot_ids]
