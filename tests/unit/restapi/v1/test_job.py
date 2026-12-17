@@ -1499,6 +1499,50 @@ def test_metrics_step_and_timestamp(
     assert snapshot_by_step[3]["timestamp"] == timestamp_str
 
 
+def test_metrics_snapshots_paging(
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_jobs: dict[str, Any],
+) -> None:
+    """Test that paging through a metric history returns every entry once.
+
+    The index query parameter is the position of the first entry, so following the
+    paging links must walk the history in step order without skipping entries.
+    """
+    job_id = registered_jobs["job1"]["id"]
+    num_steps = 25
+    page_length = 10
+
+    for step in reversed(range(num_steps)):
+        response = dioptra_client.jobs.append_metric_by_id(
+            job_id=job_id,
+            metric_name="loss",
+            metric_value=float(step),
+            metric_step=step,
+        )
+        assert response.status_code == HTTPStatus.OK
+
+    steps: list[int] = []
+
+    for index in range(0, num_steps, page_length):
+        response = dioptra_client.jobs.get_metrics_snapshots_by_id(
+            job_id=job_id,
+            metric_name="loss",
+            index=index,
+            page_length=page_length,
+        )
+        assert response.status_code == HTTPStatus.OK
+
+        page = response.json()
+        assert page["index"] == index
+        assert page["totalNumResults"] == num_steps
+        assert len(page["data"]) == min(page_length, num_steps - index)
+        assert ("next" in page) == (index + page_length < num_steps)
+        steps.extend(metric["step"] for metric in page["data"])
+
+    assert steps == list(range(num_steps))
+
+
 def test_job_get_all(
     dioptra_client: DioptraClient[DioptraResponseProtocol],
     auth_account: dict[str, Any],
