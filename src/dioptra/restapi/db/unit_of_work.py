@@ -54,6 +54,10 @@ class UnitOfWork(contextlib.AbstractContextManager):
         self.artifact_repo = ArtifactRepository(self.session)
         self._do_commit = True
 
+    def flush(self) -> None:
+        """Stage pending database changes without committing the transaction."""
+        self.session.flush()
+
     def commit(self) -> None:
         self.session.commit()
 
