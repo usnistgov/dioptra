@@ -126,6 +126,7 @@ class ArtifactService(ServiceContextService):
         job_id: int,
         plugin_snapshot_id: int | None = None,
         task_id: int | None = None,
+        commit: bool = True,
         **kwargs,
     ) -> utils.ArtifactDict:
         """Create a new artifact.
@@ -144,6 +145,7 @@ class ArtifactService(ServiceContextService):
                 defaults to None.
             task_id: the task id of the plugin artifact task used to
                 serialize/deserialize the artifact, defaults to None
+            commit: If True, commit the transaction. Defaults to True.
 
         Returns:
             utils.ArtifactDict: The newly created artifact object.
@@ -184,7 +186,7 @@ class ArtifactService(ServiceContextService):
             task_id=task_id,
         )
 
-        with self._uow():
+        with self._uow(commit):
             self._uow.artifact_repo.create(
                 new_artifact,
                 job=job,
@@ -315,6 +317,7 @@ class ArtifactIdService(ServiceContextService):
         description: str,
         plugin_snapshot_id: int | None = None,
         task_id: int | None = None,
+        commit: bool = True,
         **kwargs,
     ) -> utils.ArtifactDict:
         """Modify a artifact.
@@ -322,6 +325,7 @@ class ArtifactIdService(ServiceContextService):
         Args:
             artifact_id: The unique id of the artifact.
             description: The new description of the artifact.
+            commit: If True, commit the transaction. Defaults to True.
 
         Returns:
             The updated artifact object.
@@ -348,7 +352,7 @@ class ArtifactIdService(ServiceContextService):
             task_id=task_id,
         )
 
-        with self._uow():
+        with self._uow(commit):
             self._uow.artifact_repo.create_snapshot(new_artifact)
 
         log.debug(
