@@ -6,6 +6,7 @@ Create Date: 2026-04-14 13:40:15.520745
 
 """
 
+import datetime
 from typing import Annotated
 
 import sqlalchemy as sa
@@ -79,6 +80,7 @@ class ResourceSnapshot(UpgradeBase):
     resource_snapshot_id: Mapped[int] = mapped_column(primary_key=True)
     resource_id: Mapped[int] = mapped_column(primary_key=True)
     resource_type: Mapped[str] = mapped_column(primary_key=True)
+    created_on: Mapped[datetime.datetime] = mapped_column(sa.DateTime(timezone=True))
 
 
 def upgrade() -> None:
@@ -171,6 +173,17 @@ def downgrade() -> None:
     ).subquery()
     rs_entry_point_parent = resource_snapshots.alias("rs_entry_point_parent")
     rs_entry_point_child = resource_snapshots.alias("rs_entry_point_child")
+    rs_entry_point_latest = resource_snapshots.alias("rs_entry_point_latest")
+    latest_entry_point_snapshot = (
+        select(rs_entry_point_latest.c.resource_snapshot_id)
+        .where(
+            rs_entry_point_latest.c.resource_id == rs_entry_point_parent.c.resource_id
+        )
+        .order_by(rs_entry_point_latest.c.created_on.desc())
+        .limit(1)
+        .correlate(rs_entry_point_parent)
+        .scalar_subquery()
+    )
     entry_point_plugin_select = (
         select(
             rs_entry_point_parent.c.resource_id.label("parent_resource_id"),
@@ -188,6 +201,9 @@ def downgrade() -> None:
             rs_entry_point_child,
             rs_entry_point_child.c.resource_snapshot_id
             == entry_point_plugin_associations.c.plugin_resource_snapshot_id,
+        )
+        .where(
+            rs_entry_point_parent.c.resource_snapshot_id == latest_entry_point_snapshot
         )
         .distinct()
     )
