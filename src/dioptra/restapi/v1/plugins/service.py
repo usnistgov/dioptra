@@ -21,16 +21,14 @@ from typing import Any
 
 import structlog
 from flask_login import current_user
-from injector import inject
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
-from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
     EntityDoesNotExistError,
 )
-from dioptra.restapi.service_context import ServiceContextService
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
@@ -38,7 +36,7 @@ from dioptra.restapi.v1.shared.search_parser import parse_search_text
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class PluginService(ServiceContextService):
+class PluginService(UnitOfWorkService):
     def create(
         self,
         name: str,
@@ -153,12 +151,8 @@ class PluginService(ServiceContextService):
         return plugin_dicts, total_num_plugins
 
 
-class PluginIdService(object):
+class PluginIdService(UnitOfWorkService):
     """The service methods for registering and managing plugins by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
 
     def get(self, plugin_id: int, **kwargs) -> utils.PluginWithFilesDict | None:
         """Fetch a plugin by its unique id.
@@ -265,12 +259,8 @@ class PluginIdService(object):
         }
 
 
-class PluginIdsService(object):
+class PluginIdsService(UnitOfWorkService):
     """The service methods for registering and managing plugins by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
 
     def get(
         self,
@@ -307,7 +297,7 @@ class PluginIdsService(object):
         return plugin_dicts
 
 
-class PluginNameService(ServiceContextService):
+class PluginNameService(UnitOfWorkService):
     """The service methods for managing plugins by their name."""
 
     def get(self, name: str, group_id: int, **kwargs) -> models.Plugin | None:
@@ -334,7 +324,7 @@ class PluginNameService(ServiceContextService):
         return plugin
 
 
-class PluginIdFileService(ServiceContextService):
+class PluginIdFileService(UnitOfWorkService):
     def create(
         self,
         plugin_id: int,
@@ -518,7 +508,7 @@ class PluginIdFileService(ServiceContextService):
         return {"status": "Success", "id": plugin_file_ids}
 
 
-class PluginIdSnapshotIdService(ServiceContextService):
+class PluginIdSnapshotIdService(UnitOfWorkService):
     def get(self, plugin_id: int, plugin_snapshot_id: int, **kwargs) -> models.Plugin:
         """Get a plugin by resource ID and snapshot ID.
 
@@ -544,7 +534,7 @@ class PluginIdSnapshotIdService(ServiceContextService):
         )
 
 
-class PluginIdFileIdService(ServiceContextService):
+class PluginIdFileIdService(UnitOfWorkService):
     def get(
         self,
         plugin_id: int,

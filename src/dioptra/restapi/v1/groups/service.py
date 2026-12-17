@@ -27,6 +27,7 @@ from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils import DeletionPolicy
 from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import EntityDoesNotExistError, EntityExistsError
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
@@ -46,7 +47,7 @@ DEFAULT_GROUP_MANAGER_PERMISSIONS: Final[dict[str, bool]] = {
 GROUP_TYPE: Final[str] = "group"
 
 
-class GroupService(object):
+class GroupService(UnitOfWorkService):
     """The service methods used for creating and managing groups."""
 
     @inject
@@ -67,7 +68,7 @@ class GroupService(object):
         """
         self._group_member_service = group_member_service
         self._group_manager_service = group_manager_service
-        self._uow = uow
+        super().__init__(uow)
 
     def create(
         self,
@@ -132,22 +133,8 @@ class GroupService(object):
         return list(groups), total_num_groups
 
 
-class GroupIdService(object):
+class GroupIdService(UnitOfWorkService):
     """The service methods used to manage a group by ID."""
-
-    @inject
-    def __init__(
-        self,
-        uow: UnitOfWork,
-    ) -> None:
-        """Initialize the group ID service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self, group_id: int, error_if_not_found: bool = False, **kwargs
@@ -246,12 +233,8 @@ class GroupIdService(object):
         return {"status": "Success", "group": group.name}
 
 
-class GroupMemberService(object):
+class GroupMemberService(UnitOfWorkService):
     """The service methods used to manage a group's members."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork):
-        self._uow = uow
 
     def create(
         self,
@@ -289,12 +272,8 @@ class GroupMemberService(object):
         return group_member
 
 
-class GroupManagerService(object):
+class GroupManagerService(UnitOfWorkService):
     """The service methods used to manage a group's managers."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork):
-        self._uow = uow
 
     def create(
         self,

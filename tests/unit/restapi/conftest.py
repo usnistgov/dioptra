@@ -90,7 +90,6 @@ def dependency_modules() -> List[Any]:
         PasswordServiceModule,
         RQServiceConfiguration,
         RQServiceV1Module,
-        ServiceContextModule,
         _bind_password_service_configuration,
     )
 
@@ -127,7 +126,6 @@ def dependency_modules() -> List[Any]:
         PasswordServiceModule,
         RQServiceV1Module,
         JobRunStoreModule,
-        ServiceContextModule,
     ]
 
 
