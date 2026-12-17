@@ -15,6 +15,8 @@
 # ACCESS THE FULL CC BY 4.0 LICENSE HERE:
 # https://creativecommons.org/licenses/by/4.0/legalcode
 import datetime
+import enum
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -269,6 +271,23 @@ class Job(ResourceSnapshot):
     __mapper_args__ = {
         "polymorphic_identity": "job",
     }
+
+
+class JobLogSeverity(enum.Enum):
+    DEBUG = enum.auto()
+    INFO = enum.auto()
+    WARNING = enum.auto()
+    ERROR = enum.auto()
+    CRITICAL = enum.auto()
+
+
+@dataclass(frozen=True)
+class JobLogRecord:
+    """Input values for a job log, independent of API serialization."""
+
+    severity: JobLogSeverity
+    logger_name: str
+    message: str
 
 
 class JobLog(db.Model):  # type: ignore[name-defined]

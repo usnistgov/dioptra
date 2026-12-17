@@ -39,7 +39,7 @@ from dioptra.restapi.db.models import (
     Tag,
     resource_dependencies_table,
 )
-from dioptra.restapi.db.models.jobs import JobLog, JobMetric
+from dioptra.restapi.db.models.jobs import JobLog, JobLogRecord, JobMetric
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
 from dioptra.restapi.errors import (
     EntityDoesNotExistError,
@@ -48,7 +48,6 @@ from dioptra.restapi.errors import (
     SortParameterValidationError,
 )
 from dioptra.restapi.v1.entity_types import EntityType
-from dioptra.restapi.v1.jobs.schema import JobLogSeverity
 
 
 class JobRepository:
@@ -595,15 +594,14 @@ class JobRepository:
     def add_logs(
         self,
         job_id: int,
-        records: Iterable[dict[str, Any]],
+        records: Iterable[JobLogRecord],
     ) -> Sequence[JobLog]:
         """
         Add the given log records to the database.
 
         Args:
-            job_resource_id: The resource ID of a job
-            records: An iterable of dicts, where each dict complies with the
-                JobLogRecordSchema marshmallow schema (after loading).
+            job_id: The resource ID of a job.
+            records: The model-side log records to persist.
         """
         job = self.get_one(job_id, DeletionPolicy.NOT_DELETED)
 
@@ -611,9 +609,9 @@ class JobRepository:
 
         for record in records:
             job_log = JobLog(
-                severity=record["severity"].name,
-                logger_name=record["logger_name"],
-                message=record["message"],
+                severity=record.severity.name,
+                logger_name=record.logger_name,
+                message=record.message,
                 job_resource=job.resource,
             )
             self.session.add(job_log)
@@ -630,7 +628,7 @@ class JobRepository:
         sort_by: str,
         descending: bool,
         severity: list[str] | None = None,
-    ) -> tuple[list[dict[str, Any]], int]:
+    ) -> tuple[Sequence[JobLog], int]:
         """
         Get log records from the database, for the given job.
 
@@ -644,9 +642,8 @@ class JobRepository:
             severity: list of severities to filter by
 
         Returns:
-            A 2-tuple including (1) The list of records comprising this page,
-            each complying with JobLogRecordSchema, and (2) the total number of
-            records across all pages.
+            The JobLog rows comprising this page and the total number of
+            matching records across all pages.
         """
         utils.assert_resource_exists(self.session, job_id, DeletionPolicy.ANY)
         sql_filter = utils.construct_sql_query_filters(
@@ -690,19 +687,7 @@ class JobRepository:
             # default: just by id
             page_stmt = page_stmt.order_by(JobLog.id)
 
-        log_objs = self.session.scalars(page_stmt)
-
-        records = []
-        for log_obj in log_objs:
-            record = {
-                "severity": JobLogSeverity[log_obj.severity],
-                "logger_name": log_obj.logger_name,
-                "message": log_obj.message,
-                "created_on": log_obj.created_on,
-            }
-            records.append(record)
-
-        return records, total_count
+        return self.session.scalars(page_stmt).all(), total_count
 
 
 def apply_experiment_filter(stmt: sa.Select, experiment_id: int) -> sa.Select:

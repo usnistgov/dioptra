@@ -30,6 +30,7 @@ from injector import inject
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
+from dioptra.restapi.db.models.jobs import JobLogRecord, JobLogSeverity
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
 from dioptra.restapi.errors import (
     DioptraError,
@@ -61,8 +62,6 @@ from dioptra.sdk.utilities.entrypoint_swaps import (
     check_swaps_graph_dependencies,
     render_swaps_graph,
 )
-
-from .schema import JobLogSeverity
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -166,11 +165,11 @@ def _enqueue_committed_job(
             context.uow.job_repo.add_logs(
                 job_id,
                 [
-                    {
-                        "severity": JobLogSeverity.ERROR,
-                        "logger_name": __name__,
-                        "message": reason,
-                    }
+                    JobLogRecord(
+                        severity=JobLogSeverity.ERROR,
+                        logger_name=__name__,
+                        message=reason,
+                    )
                 ],
             )
             context.uow.commit()
@@ -1257,18 +1256,19 @@ class JobLogService(ServiceContextService):
         log.debug("Add job logs", job_id=job_resource_id)
 
         with self._uow():
-            job_logs = self._uow.job_repo.add_logs(job_resource_id, records)
+            job_logs = self._uow.job_repo.add_logs(
+                job_resource_id,
+                (
+                    JobLogRecord(
+                        severity=record["severity"],
+                        logger_name=record["logger_name"],
+                        message=record["message"],
+                    )
+                    for record in records
+                ),
+            )
 
-        response = [
-            {
-                "severity": JobLogSeverity[log.severity],
-                "logger_name": log.logger_name,
-                "message": log.message,
-                "created_on": log.created_on,
-            }
-            for log in job_logs
-        ]
-        return response
+        return [_job_log_dict(log) for log in job_logs]
 
     def get_logs(
         self,
@@ -1304,7 +1304,7 @@ class JobLogService(ServiceContextService):
 
         search_struct = parse_search_text(search_string)
 
-        return self._uow.job_repo.get_logs(
+        job_logs, total = self._uow.job_repo.get_logs(
             job_id,
             search_struct,
             page_index,
@@ -1313,6 +1313,16 @@ class JobLogService(ServiceContextService):
             descending,
             severity,
         )
+        return [_job_log_dict(log) for log in job_logs], total
+
+
+def _job_log_dict(log: models.JobLog) -> dict[str, Any]:
+    return {
+        "severity": JobLogSeverity[log.severity],
+        "logger_name": log.logger_name,
+        "message": log.message,
+        "created_on": log.created_on,
+    }
 
 
 def _build_swap_task_name_lookup(

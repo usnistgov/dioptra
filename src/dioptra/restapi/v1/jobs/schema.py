@@ -16,7 +16,6 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The schemas for serializing/deserializing Job resources."""
 
-import enum
 import math
 import re
 
@@ -26,6 +25,7 @@ from marshmallow.decorators import validates_schema
 from rq.exceptions import TimeoutFormatError
 from rq.utils import parse_timeout
 
+from dioptra.restapi.db.models.jobs import JobLogSeverity
 from dioptra.restapi.v1.artifacts.schema import ArtifactRefSchema
 from dioptra.restapi.v1.entrypoints.schema import EntrypointConfigResponseSchema
 from dioptra.restapi.v1.schemas import (
@@ -479,14 +479,6 @@ class ExperimentJobGetQueryParameters(
 ):
     """The query parameters for the GET method of the /experiments/{id}/jobs
     endpoint."""
-
-
-class JobLogSeverity(enum.Enum):
-    DEBUG = enum.auto()
-    INFO = enum.auto()
-    WARNING = enum.auto()
-    ERROR = enum.auto()
-    CRITICAL = enum.auto()
 
 
 class JobLogRecordSchema(Schema):

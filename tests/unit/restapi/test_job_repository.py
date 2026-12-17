@@ -27,7 +27,7 @@ from dioptra.restapi.db.models.constants import (
     resource_lock_types,
     user_lock_types,
 )
-from dioptra.restapi.v1.jobs.schema import JobLogSeverity
+from dioptra.restapi.db.models.jobs import JobLog, JobLogRecord, JobLogSeverity
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
 
@@ -1412,10 +1412,15 @@ class TestJobLogs:
                 "message": "Test message 2",
             },
         ]
-        result = job_repo.add_logs(job.resource_id, records)
+        result = job_repo.add_logs(
+            job.resource_id, [JobLogRecord(**record) for record in records]
+        )
         db_session.commit()
 
         assert len(result) == 2
+        assert all(isinstance(log, JobLog) for log in result)
+        assert [log.severity for log in result] == ["INFO", "ERROR"]
+        assert all(log.job_resource_id == job.resource_id for log in result)
 
     def test_get_logs(
         self, db_session: DBSession, account, job_repo, experiment_with_dependencies
@@ -1443,7 +1448,9 @@ class TestJobLogs:
                 "message": "Test message 2",
             },
         ]
-        job_repo.add_logs(job.resource_id, records)
+        job_repo.add_logs(
+            job.resource_id, [JobLogRecord(**record) for record in records]
+        )
         db_session.commit()
 
         result, count = job_repo.get_logs(
@@ -1456,6 +1463,9 @@ class TestJobLogs:
         )
         assert count == 2
         assert len(result) == 2
+        assert all(isinstance(log, JobLog) for log in result)
+        assert [log.message for log in result] == ["Test message 1", "Test message 2"]
+        assert [log.severity for log in result] == ["INFO", "ERROR"]
 
     def test_get_logs_with_severity_filter(
         self, db_session: DBSession, account, job_repo, experiment_with_dependencies
@@ -1483,7 +1493,9 @@ class TestJobLogs:
                 "message": "Test message 2",
             },
         ]
-        job_repo.add_logs(job.resource_id, records)
+        job_repo.add_logs(
+            job.resource_id, [JobLogRecord(**record) for record in records]
+        )
         db_session.commit()
 
         result, count = job_repo.get_logs(
@@ -1496,7 +1508,7 @@ class TestJobLogs:
             severity=["INFO"],
         )
         assert count == 1
-        assert result[0]["message"] == "Test message 1"
+        assert result[0].message == "Test message 1"
 
     def test_get_logs_with_search_filter(
         self, db_session: DBSession, account, job_repo, experiment_with_dependencies
@@ -1524,7 +1536,9 @@ class TestJobLogs:
                 "message": "Evaluation complete",
             },
         ]
-        job_repo.add_logs(job.resource_id, records)
+        job_repo.add_logs(
+            job.resource_id, [JobLogRecord(**record) for record in records]
+        )
         db_session.commit()
 
         result, count = job_repo.get_logs(
@@ -1536,7 +1550,7 @@ class TestJobLogs:
             descending=False,
         )
         assert count == 1
-        assert result[0]["message"] == "Training started"
+        assert result[0].message == "Training started"
 
     def test_get_logs_with_pagination(
         self, db_session: DBSession, account, job_repo, experiment_with_dependencies
@@ -1560,7 +1574,9 @@ class TestJobLogs:
             }
             for i in range(5)
         ]
-        job_repo.add_logs(job.resource_id, records)
+        job_repo.add_logs(
+            job.resource_id, [JobLogRecord(**record) for record in records]
+        )
         db_session.commit()
 
         result, count = job_repo.get_logs(
@@ -1600,7 +1616,9 @@ class TestJobLogs:
                 "message": "Test message 2",
             },
         ]
-        job_repo.add_logs(job.resource_id, records)
+        job_repo.add_logs(
+            job.resource_id, [JobLogRecord(**record) for record in records]
+        )
         db_session.commit()
 
         result, count = job_repo.get_logs(
@@ -1613,7 +1631,7 @@ class TestJobLogs:
         )
         assert count == 2
         assert len(result) == 2
-        assert [record["logger_name"] for record in result] == [
+        assert [record.logger_name for record in result] == [
             "aaa_logger",
             "zzz_logger",
         ]
