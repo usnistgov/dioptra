@@ -1042,9 +1042,7 @@ class ExperimentJobIdService(ServiceContextService):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        job = self._uow.job_repo.get_one(
-            job_id, DeletionPolicy.NOT_DELETED, experiment_id
-        )
+        job = self._uow.job_repo.get_one(job_id, DeletionPolicy.ANY, experiment_id)
 
         with self._uow():
             # No-op if already deleted

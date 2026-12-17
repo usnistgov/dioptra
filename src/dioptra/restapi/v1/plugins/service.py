@@ -247,7 +247,7 @@ class PluginIdService(object):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.NOT_DELETED)
+        plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.ANY)
         plugin_file_ids = [
             plugin_file.resource_id for plugin_file in plugin.plugin_files
         ]
@@ -521,7 +521,7 @@ class PluginIdFileService(ServiceContextService):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.NOT_DELETED)
+        plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.ANY)
         plugin_file_ids = [file.resource_id for file in plugin.plugin_files]
 
         with self._uow():
