@@ -918,6 +918,41 @@ def test_delete_plugin_by_id(
     )
 
 
+@pytest.mark.parametrize("delete_files", [False, True])
+def test_repeated_plugin_deletion_is_noop(
+    dioptra_client, auth_account, registered_plugin_with_files, db_session, delete_files
+):
+    plugin_id = registered_plugin_with_files["plugin"]["id"]
+    assert dioptra_client.plugins.delete_by_id(plugin_id).status_code == HTTPStatus.OK
+    before = dioptra_client.plugins.get_by_id(plugin_id).json()
+    locks = list(db_session.scalars(select(models.ResourceLock)))
+    snapshots = list(db_session.scalars(select(models.ResourceSnapshot)))
+
+    delete = (
+        dioptra_client.plugins.files.delete_all
+        if delete_files
+        else dioptra_client.plugins.delete_by_id
+    )
+    assert delete(plugin_id).status_code == HTTPStatus.OK
+    assert dioptra_client.plugins.get_by_id(plugin_id).json() == before
+    assert list(db_session.scalars(select(models.ResourceLock))) == locks
+    assert list(db_session.scalars(select(models.ResourceSnapshot))) == snapshots
+
+    response = dioptra_client.plugins.modify_by_id(plugin_id, "renamed", None)
+    assert response.status_code == HTTPStatus.LOCKED
+
+
+def test_missing_plugin_delete_returns_not_found(dioptra_client, auth_account):
+    assert (
+        dioptra_client.plugins.delete_by_id(999999999).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    assert (
+        dioptra_client.plugins.files.delete_all(999999999).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+
+
 # -- Tests Plugin Files ----------------------------------------------------------------
 
 

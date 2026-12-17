@@ -204,6 +204,17 @@ def prevent_enqueue(monkeypatch: MonkeyPatch) -> None:
     monkeypatch.setattr(mock_rq.MockRQQueue, "enqueue_job", unexpected_enqueue)
 
 
+@pytest.mark.parametrize("resource_id", ["experiment_id", "entrypoint_id", "queue_id"])
+def test_missing_job_dependency_returns_not_found(
+    submit_job, prevent_enqueue, resource_id
+) -> None:
+    """Missing resources must be reported before registration errors or run allocation."""
+    response = submit_job(**{resource_id: 999999999})
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert not mock_mlflow.MockState.registered_runs
+
+
 @pytest.mark.parametrize(
     "flask_app",
     [
