@@ -1744,6 +1744,53 @@ def test_job_get_all(
 
 
 @pytest.mark.parametrize(
+    "experiment_scoped", [False, True], ids=["jobs", "experiment-jobs"]
+)
+def test_job_show_deleted(
+    client: FlaskClient,
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_jobs: dict[str, Any],
+    registered_experiments: dict[str, Any],
+    experiment_scoped: bool,
+) -> None:
+    """Include deleted jobs only when requested, preserving experiment scoping."""
+    experiment_id = registered_experiments["experiment1"]["id"]
+    url = (
+        f"/api/v1/experiments/{experiment_id}/jobs"
+        if experiment_scoped
+        else "/api/v1/jobs/"
+    )
+    deleted_id = registered_jobs["job3"]["id"]
+    response = dioptra_client.jobs.delete_by_id(deleted_id)
+    assert response.status_code == HTTPStatus.OK
+    all_ids = {job["id"] for job in registered_jobs.values()}
+
+    for query, expected_ids in (
+        ({}, all_ids - {deleted_id}),
+        ({"showDeleted": "false"}, all_ids - {deleted_id}),
+        ({"showDeleted": "true"}, all_ids),
+    ):
+        response = client.get(url, query_string=query)
+        assert response.status_code == HTTPStatus.OK
+        listing = response.get_json()
+        assert {job["id"] for job in listing["data"]} == expected_ids
+        assert listing["totalNumResults"] == len(expected_ids)
+        for job in listing["data"]:
+            assert job["deleted"] is (job["id"] == deleted_id)
+
+    if experiment_scoped:
+        other_experiment_id = registered_experiments["experiment2"]["id"]
+        response = client.get(
+            f"/api/v1/experiments/{other_experiment_id}/jobs",
+            query_string={"showDeleted": "true"},
+        )
+        assert response.status_code == HTTPStatus.OK
+        assert response.get_json()["data"] == []
+        assert response.get_json()["totalNumResults"] == 0
+
+
+@pytest.mark.parametrize(
     "sortBy, descending , expected",
     [
         ("description", True, ["job2", "job1", "job3"]),
