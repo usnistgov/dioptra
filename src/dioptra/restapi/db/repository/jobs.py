@@ -20,6 +20,7 @@ The job repository: data operations related to jobs, job metrics, and job logs
 
 from collections.abc import Iterable, Sequence
 from typing import Any, Final, overload
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy import func, select
@@ -40,7 +41,8 @@ from dioptra.restapi.db.models import (
     User,
     resource_dependencies_table,
 )
-from dioptra.restapi.db.models.jobs import JobLog, JobLogRecord, JobMetric
+from dioptra.restapi.db.models.jobs import JobLog, JobLogRecord, JobMetric, JobMlflowRun
+from dioptra.restapi.db.repository.utils.checks import assert_resource_registered
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
 from dioptra.restapi.errors import (
     EntityDoesNotExistError,
@@ -100,9 +102,12 @@ class JobRepository:
                 exists, or the job name collides with another job in the
                 same group
             EntityDoesNotExistError: if the group owner or user creator does
-                not exist
+                not exist, or a referenced experiment, entrypoint, or queue
+                does not exist
             EntityDeletedError: if the job, its creator, or its group owner
-                is deleted
+                is deleted, or a referenced resource is deleted
+            EntityNotRegisteredError: if the entrypoint is not registered to
+                the experiment or the queue is not registered to the entrypoint
             UserNotInGroupError: if the user creator is not a member of the
                 group who will own the resource
             MismatchedResourceTypeError: if the snapshot or resource's type is
@@ -117,7 +122,38 @@ class JobRepository:
 
         utils.assert_can_create_resource(self.session, job, EntityType.JOB)
 
+        experiment = job.experiment_job.experiment
+        entrypoint = job.entry_point_job.entry_point
+        queue = job.queue_job.queue
+        for resource, resource_type in (
+            (experiment, EntityType.EXPERIMENT),
+            (entrypoint, EntityType.ENTRY_POINT),
+            (queue, EntityType.QUEUE),
+        ):
+            utils.assert_resource_exists(
+                self.session, resource, DeletionPolicy.NOT_DELETED, resource_type
+            )
+
+        assert_resource_registered(
+            self.session,
+            experiment.resource_id,
+            entrypoint.resource_id,
+            parent_type=EntityType.EXPERIMENT,
+            child_type=EntityType.ENTRY_POINT,
+        )
+        assert_resource_registered(
+            self.session,
+            entrypoint.resource_id,
+            queue.resource_id,
+            parent_type=EntityType.ENTRY_POINT,
+            child_type=EntityType.QUEUE,
+        )
+
         self.session.add(job)
+
+    def add_mlflow_run(self, job_id: int, run_id: UUID) -> None:
+        """Stage the association between a job and its externally allocated run."""
+        self.session.add(JobMlflowRun(job_resource_id=job_id, mlflow_run_id=run_id))
 
     def create_snapshot(
         self,

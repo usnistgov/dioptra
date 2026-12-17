@@ -131,6 +131,35 @@ def experiment_with_dependencies(db_session, account, fake_data):
 class TestJobCreate:
     """Tests for JobRepository.create()"""
 
+    @pytest.mark.parametrize("registration", ["entrypoint", "queue"])
+    def test_job_create_requires_registration(
+        self, db_session, account, job_repo, experiment_with_dependencies, registration
+    ):
+        experiment, entrypoint, queue = experiment_with_dependencies
+        if registration == "entrypoint":
+            experiment.resource.children.remove(entrypoint.resource)
+        else:
+            entrypoint.resource.children.remove(queue.resource)
+        db_session.commit()
+        job = make_job(account.user, account.group, experiment, entrypoint, queue)
+
+        with pytest.raises(errors.EntityNotRegisteredError):
+            job_repo.create(job)
+
+    def test_job_create_checks_existence_before_registration(
+        self, db_session, account, fake_data, job_repo, experiment_with_dependencies
+    ):
+        experiment, entrypoint, _ = experiment_with_dependencies
+        experiment.resource.children.remove(entrypoint.resource)
+        db_session.commit()
+        missing_queue = fake_data.queue(account.user, account.group)
+        job = make_job(
+            account.user, account.group, experiment, entrypoint, missing_queue
+        )
+
+        with pytest.raises(errors.EntityDoesNotExistError):
+            job_repo.create(job)
+
     def test_job_create_success(
         self, db_session: DBSession, account, job_repo, experiment_with_dependencies
     ):

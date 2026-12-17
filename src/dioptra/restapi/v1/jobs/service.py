@@ -20,7 +20,7 @@ import datetime
 import math
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from typing import Any, Protocol
+from typing import Any
 from uuid import UUID
 
 import structlog
@@ -32,6 +32,7 @@ from structlog.stdlib import BoundLogger
 from dioptra.restapi.db import models
 from dioptra.restapi.db.models.jobs import JobLogRecord, JobLogSeverity
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
     DioptraError,
     DioptraServerError,
@@ -66,17 +67,9 @@ from dioptra.sdk.utilities.entrypoint_swaps import (
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class DbSessionProtocol(Protocol):
-    """Session operations needed to persist a job and its run association."""
-
-    def flush(self) -> None: ...
-    def commit(self) -> None: ...
-    def rollback(self) -> None: ...
-
-
 @contextmanager
 def job_run_transaction(
-    job_run_store: JobRunStoreProtocol, db_session: DbSessionProtocol, log: BoundLogger
+    job_run_store: JobRunStoreProtocol, uow: UnitOfWork, log: BoundLogger
 ) -> Iterator[UUID]:
     """Allocate a run and commit the job changes that bind it.
 
@@ -87,19 +80,19 @@ def job_run_transaction(
         run_id = UUID(job_run_store.create_job_run())
     except Exception as error:
         log.error("Could not allocate MLflow run", error_type=type(error).__name__)
-        _rollback_job_changes(db_session, log)
+        _rollback_job_changes(uow, log)
         raise DioptraServerError("Could not allocate an MLflow run.") from error
 
     try:
         yield run_id
-        db_session.flush()
+        uow.flush()
     except Exception as error:
         log.error(
             "Could not stage the job and run association",
             mlflow_run_id=run_id.hex,
             error_type=type(error).__name__,
         )
-        if _rollback_job_changes(db_session, log):
+        if _rollback_job_changes(uow, log):
             try:
                 job_run_store.delete_job_run(run_id.hex)
             except Exception as cleanup_error:
@@ -113,23 +106,23 @@ def job_run_transaction(
         ) from error
 
     try:
-        db_session.commit()
+        uow.commit()
     except Exception as error:
         log.error(
             "Could not confirm the job and run association commit",
             mlflow_run_id=run_id.hex,
             error_type=type(error).__name__,
         )
-        _rollback_job_changes(db_session, log)
+        _rollback_job_changes(uow, log)
         raise DioptraServerError(
             "Could not confirm that the job and its MLflow run were saved."
         ) from error
 
 
-def _rollback_job_changes(db_session: DbSessionProtocol, log: BoundLogger) -> bool:
+def _rollback_job_changes(uow: UnitOfWork, log: BoundLogger) -> bool:
     """Attempt rollback without hiding the original persistence error."""
     try:
-        db_session.rollback()
+        uow.rollback()
     except Exception as error:
         log.error("Could not roll back job changes", error_type=type(error).__name__)
         return False
@@ -179,7 +172,7 @@ def _enqueue_committed_job(
                 job_id=job_id,
                 error_type=type(persistence_error).__name__,
             )
-            _rollback_job_changes(context.uow.session, log)
+            _rollback_job_changes(context.uow, log)
         raise DioptraServerError(
             f"Job {job_id} was saved but could not be queued.",
             detail={"jobId": job_id, "submissionOutcome": "not_queued"},
@@ -317,12 +310,10 @@ def _create_job(
 
     uow.job_repo.create(new_job)
     queue_name = queue.name
-    with job_run_transaction(context.job_run_store, uow.session, log) as run_id:
-        uow.session.flush()
+    with job_run_transaction(context.job_run_store, uow, log) as run_id:
+        uow.flush()
         job_id = new_job.resource_id
-        uow.session.add(
-            models.JobMlflowRun(job_resource_id=job_id, mlflow_run_id=run_id)
-        )
+        uow.job_repo.add_mlflow_run(job_id, run_id)
 
     _enqueue_committed_job(
         context, new_job, job_id, experiment_id, queue_name, timeout, log
