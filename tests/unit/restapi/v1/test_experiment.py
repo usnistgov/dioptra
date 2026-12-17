@@ -36,6 +36,45 @@ from ..lib import helpers, routines
 from ..lib.asserts import assert_retrieving_deleted_resource_snapshots_works
 from ..test_utils import assert_retrieving_resource_works
 
+
+@pytest.mark.parametrize("parent_type", ["experiment", "entrypoint"])
+@pytest.mark.parametrize(
+    "operation", ["replace", "replace_empty", "unlink_all", "unlink_one"]
+)
+def test_nested_mutations_reject_wrong_parent_type(
+    dioptra_client,
+    auth_account,
+    registered_experiments,
+    registered_entrypoints,
+    registered_queues,
+    db_session,
+    parent_type,
+    operation,
+):
+    """Reject wrong-type parents before changing any resource relationships."""
+    if parent_type == "experiment":
+        nested = dioptra_client.experiments.entrypoints
+        parent_id = registered_queues["queue1"]["id"]
+        child_id = registered_entrypoints["entrypoint1"]["id"]
+    else:
+        nested = dioptra_client.entrypoints.queues
+        parent_id = registered_experiments["experiment1"]["id"]
+        child_id = registered_queues["queue1"]["id"]
+    before = set(db_session.execute(select(models.resource_dependencies_table)))
+
+    if operation == "replace":
+        response = nested.modify_by_id(parent_id, [child_id])
+    elif operation == "replace_empty":
+        response = nested.modify_by_id(parent_id, [])
+    elif operation == "unlink_all":
+        response = nested.delete(parent_id)
+    else:
+        response = nested.delete_by_id(parent_id, child_id)
+
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert set(db_session.execute(select(models.resource_dependencies_table))) == before
+
+
 # -- Assertions ------------------------------------------------------------------------
 
 

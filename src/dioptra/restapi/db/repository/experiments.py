@@ -286,6 +286,7 @@ class ExperimentRepository:
             experiment,
             children,
             EntityType.ENTRY_POINT,
+            parent_resource_type=EntityType.EXPERIMENT,
         )
 
         return child_snaps
@@ -336,7 +337,13 @@ class ExperimentRepository:
         Raises:
             EntityDoesNotExistError: if parent or child do not exist
         """
-        utils.unlink_child(self.session, experiment, entrypoint, EntityType.ENTRY_POINT)
+        utils.unlink_child(
+            self.session,
+            experiment,
+            entrypoint,
+            EntityType.ENTRY_POINT,
+            parent_resource_type=EntityType.EXPERIMENT,
+        )
 
     def unlink_entrypoints(
         self,
@@ -353,7 +360,12 @@ class ExperimentRepository:
         Raises:
             EntityDoesNotExistError: if parent does not exist
         """
-        return utils.unlink_children(self.session, experiment, EntityType.ENTRY_POINT)
+        return utils.unlink_children(
+            self.session,
+            experiment,
+            EntityType.ENTRY_POINT,
+            parent_resource_type=EntityType.EXPERIMENT,
+        )
 
     def delete(self, experiment: Experiment | int) -> None:
         """

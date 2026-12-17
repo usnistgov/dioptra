@@ -376,6 +376,7 @@ class EntrypointRepository:
             entrypoint,
             queues,
             EntityType.QUEUE,
+            parent_resource_type=EntityType.ENTRY_POINT,
         )
 
     def unlink_queue(
@@ -395,7 +396,13 @@ class EntrypointRepository:
         Raises:
             EntityDoesNotExistError: if parent or child do not exist
         """
-        utils.unlink_child(self.session, entrypoint, queue, EntityType.QUEUE)
+        utils.unlink_child(
+            self.session,
+            entrypoint,
+            queue,
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.ENTRY_POINT,
+        )
 
     def unlink_queues(
         self,
@@ -412,7 +419,12 @@ class EntrypointRepository:
         Raises:
             EntityDoesNotExistError: if parent does not exist
         """
-        return utils.unlink_children(self.session, entrypoint, EntityType.QUEUE)
+        return utils.unlink_children(
+            self.session,
+            entrypoint,
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.ENTRY_POINT,
+        )
 
     def get_plugin_files(
         self,
