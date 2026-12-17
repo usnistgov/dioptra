@@ -27,6 +27,7 @@ from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import ClassAssistedBuilder, inject
 from marshmallow import Schema
+from sqlalchemy import ColumnElement
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
@@ -47,6 +48,12 @@ def generate_resource_snapshots_endpoint(
     searchable_fields: dict[str, Any],
     page_schema: Type[Schema],
     build_fn: Callable,
+    *,
+    query_params_schema: type[Schema] = ResourceGetQueryParameters,
+    filter_fn: Callable[
+        [dict[str, Any]], tuple[tuple[ColumnElement[bool], ...], dict[str, str]]
+    ]
+    | None = None,
 ) -> Resource:
     """Generates a ResourceSnapshotsEndpoint class.
 
@@ -60,6 +67,8 @@ def generate_resource_snapshots_endpoint(
             clause.
         page_schema: The Marshmallow schema for the page response.
         build_fn: A function that builds the response object.
+        query_params_schema: Schema for the endpoint's query parameters.
+        filter_fn: Builds additional SQL conditions and their pagination parameters.
 
     Returns:
         The parameterized ResourceSnapshotsEndpoint class.
@@ -91,7 +100,7 @@ def generate_resource_snapshots_endpoint(
             super().__init__(*args, **kwargs)
 
         @login_required
-        @accepts(query_params_schema=ResourceGetQueryParameters, api=api)
+        @accepts(query_params_schema=query_params_schema, api=api)
         @responds(schema=page_schema, model_name=model_name, api=api)
         def get(self, id: int):
             """Gets the Snapshots for the resource."""
@@ -103,6 +112,9 @@ def generate_resource_snapshots_endpoint(
             search_string = unquote(parsed_query_params["search"])
             page_index = parsed_query_params["index"]
             page_length = parsed_query_params["page_length"]
+            extra_filters, extra_query_params = (
+                filter_fn(parsed_query_params) if filter_fn is not None else ((), {})
+            )
 
             snapshots, total_num_snapshots = cast(
                 tuple[list[dict[str, Any]], int],
@@ -112,6 +124,7 @@ def generate_resource_snapshots_endpoint(
                     page_index=page_index,
                     page_length=page_length,
                     error_if_not_found=True,
+                    extra_filters=extra_filters,
                     log=log,
                 ),
             )
@@ -128,6 +141,7 @@ def generate_resource_snapshots_endpoint(
                 sort_by=None,
                 descending=None,
                 show_deleted=None,
+                extra_query_params=extra_query_params,
             )
 
     return ResourceSnapshotsEndpoint
