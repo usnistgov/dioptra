@@ -138,7 +138,7 @@ class ArtifactService(ServiceContextService):
             artifact_path: Canonical path relative to the producing run.
             description: The description of the artifact.
             group_id: The group that will own the artifact; must match the job's
-                owning group. The artifact is attributed to the job's creator.
+                owning group. The artifact is attributed to the authenticated caller.
             job_id: the job which owns/produced this artifact
             plugin_snapshot_id: the plugin snapshot id of the plugin
                 containing the artifact task used to serialize/deserialize the artifact,
@@ -177,7 +177,7 @@ class ArtifactService(ServiceContextService):
             is_dir=artifact_file.is_dir,
             file_size=artifact_file.file_size,
             resource=resource,
-            creator=job.creator,
+            creator=current_user,
         )
 
         self._artifact_task_helper.associate_task(

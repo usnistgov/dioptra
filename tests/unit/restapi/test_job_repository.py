@@ -500,6 +500,7 @@ class TestJobStatusTransition:
         new_job = job_repo.set_status(
             job.resource_id,
             "started",
+            account.user,
             utils.DeletionPolicy.NOT_DELETED,
             experiment.resource_id,
         )
@@ -529,6 +530,7 @@ class TestJobStatusTransition:
             job_repo.set_status(
                 job.resource_id,
                 "finished",
+                account.user,
                 utils.DeletionPolicy.NOT_DELETED,
                 experiment.resource_id,
             )
@@ -560,6 +562,7 @@ class TestJobStatusTransition:
             job_repo.set_status(
                 job.resource_id,
                 "started",
+                account.user,
                 utils.DeletionPolicy.NOT_DELETED,
                 other_experiment.resource_id,
             )
@@ -591,6 +594,7 @@ class TestJobStatusTransition:
             job_repo.set_status(
                 job.resource_id,
                 "reset",
+                account.user,
                 utils.DeletionPolicy.NOT_DELETED,
                 experiment.resource_id,
             )

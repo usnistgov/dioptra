@@ -37,6 +37,7 @@ from dioptra.restapi.db.models import (
     QueueJob,
     Resource,
     Tag,
+    User,
     resource_dependencies_table,
 )
 from dioptra.restapi.db.models.jobs import JobLog, JobLogRecord, JobMetric
@@ -375,6 +376,7 @@ class JobRepository:
         self,
         job_id: int,
         status: str,
+        creator: User,
         deletion_policy: DeletionPolicy = DeletionPolicy.NOT_DELETED,
         experiment_id: int | None = None,
     ) -> Job:
@@ -387,6 +389,7 @@ class JobRepository:
         Args:
             job_id: The job resource ID.
             status: The requested next status.
+            creator: The authenticated account requesting the status change.
             deletion_policy: Whether to look at deleted jobs, non-deleted jobs,
                 or all jobs when loading the current job.
             experiment_id: If provided, require the job to belong to this
@@ -409,22 +412,22 @@ class JobRepository:
         if status not in self.JOB_STATUS_TRANSITIONS.get(job.status, set()):
             raise JobInvalidStatusTransitionError
 
-        return self.add_status_snapshot(job, status)
+        return self.add_status_snapshot(job, status, creator)
 
-    def add_status_snapshot(self, job: Job, status: str) -> Job:
+    def add_status_snapshot(self, job: Job, status: str, creator: User) -> Job:
         """Stage a lifecycle snapshot, preserving the job's associations."""
         new_job = Job(
             timeout=job.timeout,
             status=status,
             description=job.description,
             resource=job.resource,
-            creator=job.creator,
+            creator=creator,
         )
         new_job.entry_point_job = job.entry_point_job
         new_job.experiment_job = job.experiment_job
         new_job.queue_job = job.queue_job
 
-        self.create_snapshot(new_job, creator_deletion_policy=DeletionPolicy.ANY)
+        self.create_snapshot(new_job)
 
         return new_job
 

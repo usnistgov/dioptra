@@ -24,7 +24,8 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from flask import Flask
+from flask import Flask, g
+from freezegun import freeze_time
 from pytest import FixtureRequest, MonkeyPatch
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -33,10 +34,73 @@ from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
 from dioptra.restapi.config import _is_windows
 from dioptra.restapi.db import db, models
+from dioptra.restapi.db.models.constants import user_lock_types
 
 from ..lib import actions, asserts, mock_mlflow, mock_rq
 from ..lib import db as libdb
 from ..lib.client import DioptraFlaskClientSession
+
+
+@pytest.mark.parametrize("callback", ["status", "artifact"])
+@pytest.mark.parametrize(
+    "account_change", ["submitter_left", "submitter_deleted", "caller_left"]
+)
+@freeze_time("Apr 2nd, 2025", auto_tick_seconds=1)
+def test_worker_callbacks_use_authenticated_creator(
+    client,
+    dioptra_client,
+    auth_account,
+    registered_users,
+    registered_jobs,
+    mlflow_artifact_paths,
+    db_session,
+    callback,
+    account_change,
+):
+    """Callbacks depend on the caller's membership, not the submitter's state."""
+    job = registered_jobs["job1"]
+    group_id = job["group"]["id"]
+    caller = registered_users["user2"]
+    if account_change == "submitter_deleted":
+        submitter = db_session.get(models.User, auth_account["id"])
+        db_session.add(models.UserLock(user_lock_types.DELETE, submitter))
+    else:
+        user_id = (
+            caller["id"] if account_change == "caller_left" else auth_account["id"]
+        )
+        membership = db_session.get(models.GroupMember, (user_id, group_id))
+        assert membership is not None
+        db_session.delete(membership)
+    db_session.commit()
+
+    g.pop("_login_user", None)
+    response = actions.login(client, caller["username"], caller["password"])
+    assert response.status_code == HTTPStatus.OK
+    g.pop("_login_user", None)
+
+    if callback == "status":
+        response = dioptra_client.experiments.jobs.set_status(
+            experiment_id=job["experiment"]["id"], job_id=job["id"], status="started"
+        )
+    else:
+        response = dioptra_client.artifacts.create(
+            group_id=group_id,
+            job_id=job["id"],
+            artifact_path=mlflow_artifact_paths["artifact1"],
+            description="worker artifact",
+        )
+
+    if account_change == "caller_left":
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.json()["error"] == "UserNotInGroupError"
+    else:
+        assert response.status_code == HTTPStatus.OK
+        created = (
+            dioptra_client.jobs.get_by_id(job["id"]).json()
+            if callback == "status"
+            else response.json()
+        )
+        assert created["user"]["id"] == caller["id"]
 
 
 @pytest.fixture
@@ -452,6 +516,7 @@ def test_definite_queue_rejection_reports_outcome(
         assert not logs
 
 
+@freeze_time("Apr 2nd, 2025", auto_tick_seconds=1)
 def test_lost_queue_acknowledgement_preserves_worker_update(
     submit_job, flask_app, auth_account, dioptra_client, monkeypatch
 ) -> None:
@@ -477,7 +542,10 @@ def test_lost_queue_acknowledgement_preserves_worker_update(
         payload = job.cmd_kwargs
         assert payload is not None
         with flask_app.app_context(), flask_app.test_client() as worker:
-            actions.login(worker, auth_account["username"], auth_account["password"])
+            login = actions.login(
+                worker, auth_account["username"], auth_account["password"]
+            )
+            assert login.status_code == HTTPStatus.OK
             worker_client = DioptraClient(DioptraFlaskClientSession(worker))
             status = worker_client.experiments.jobs.set_status(
                 payload["experiment_id"], payload["job_id"], "started"

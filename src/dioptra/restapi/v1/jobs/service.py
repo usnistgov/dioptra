@@ -161,7 +161,7 @@ def _enqueue_committed_job(
         )
         reason = f"{error} ({type(error.__cause__).__name__})"
         try:
-            context.uow.job_repo.add_status_snapshot(job, "failed")
+            context.uow.job_repo.add_status_snapshot(job, "failed", current_user)
             context.uow.job_repo.add_logs(
                 job_id,
                 [
@@ -1117,6 +1117,7 @@ class ExperimentJobIdStatusService(ServiceContextService):
             new_job = self._uow.job_repo.set_status(
                 job_id=job_id,
                 status=status,
+                creator=current_user,
                 deletion_policy=DeletionPolicy.NOT_DELETED,
                 experiment_id=experiment_id,
             )
