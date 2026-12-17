@@ -768,6 +768,8 @@ def set_resource_children(
     parent: m.Resource | m.ResourceSnapshot | int,
     new_children: Iterable[m.Resource | ResourceT | int],
     child_resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ) -> Sequence[ResourceT]:
     """
     Set the children of the given resource to the given children.  This replaces all
@@ -782,6 +784,7 @@ def set_resource_children(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         new_children: The children to set
+        parent_resource_type: The expected parent entity type
 
     Returns:
         The new children of child_class type, as their latest snapshots
@@ -791,9 +794,12 @@ def set_resource_children(
         EntityDeletedError: if parent or any child is deleted
     """
 
-    assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
-
+    assert_resource_exists(
+        session, parent, DeletionPolicy.NOT_DELETED, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.NOT_DELETED)
+
+    assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
 
     child_snaps = get_latest_snapshots(
         session,
@@ -888,6 +894,8 @@ def unlink_child(
     parent: m.Resource | m.ResourceSnapshot | int,
     child: m.Resource | m.ResourceSnapshot | int,
     child_resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ):
     """
     "Unlink" the given child from the given parent.  This only severs the
@@ -899,11 +907,15 @@ def unlink_child(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         child: A resource, snapshot, or resource_id integer primary key
-            value
+             value
+        parent_resource_type: The expected parent entity type
 
     Raises:
         EntityDoesNotExistError: if parent or child do not exist
     """
+    assert_resource_exists(
+        session, parent, DeletionPolicy.ANY, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.ANY)
     child = get_one_resource(session, child, DeletionPolicy.ANY)
 
@@ -942,6 +954,8 @@ def unlink_children(
     session: CompatibleSession[S],
     parent: m.Resource | m.ResourceSnapshot | int,
     resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ) -> list[int]:
     """
     "Unlink" children of the given type from the given parent. If type is None,
@@ -952,9 +966,15 @@ def unlink_children(
         session: An SQLAlchemy session
         parent: A resource, snapshot, or resource_id integer primary key
             value
-        child: A resource, snapshot, or resource_id integer primary key
-            value
+        resource_type: The child type to unlink, or NONE for all child types
+        parent_resource_type: The expected parent entity type
+
+    Raises:
+        EntityDoesNotExistError: if the parent does not exist or has the wrong type
     """
+    assert_resource_exists(
+        session, parent, DeletionPolicy.ANY, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.ANY)
 
     resource_ids = {child.resource_id for child in parent.children}

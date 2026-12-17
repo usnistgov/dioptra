@@ -1820,12 +1820,22 @@ def test_set_resource_children(db_session, fake_data, account, resource_status_c
     if exc:
         with pytest.raises(exc):
             utils.set_resource_children(
-                db_session, snap_class, exp, snaps, exp.resource_type
+                db_session,
+                snap_class,
+                exp,
+                snaps,
+                exp.resource_type,
+                parent_resource_type=EntityType.EXPERIMENT,
             )
 
     else:
         result_children = utils.set_resource_children(
-            db_session, snap_class, exp, snaps, exp.resource_type
+            db_session,
+            snap_class,
+            exp,
+            snaps,
+            exp.resource_type,
+            parent_resource_type=EntityType.EXPERIMENT,
         )
         db_session.commit()
 
@@ -1835,7 +1845,12 @@ def test_set_resource_children(db_session, fake_data, account, resource_status_c
 def test_set_resource_children_parent_not_exist(db_session):
     with pytest.raises(EntityDoesNotExistError):
         utils.set_resource_children(
-            db_session, models.Queue, 999999, [], EntityType.QUEUE
+            db_session,
+            models.Queue,
+            999999,
+            [],
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.EXPERIMENT,
         )
 
 
@@ -1847,7 +1862,12 @@ def test_set_resource_children_parent_deleted(db_session, fake_data, account):
 
     with pytest.raises(EntityDeletedError):
         utils.set_resource_children(
-            db_session, models.EntryPoint, exp, [], EntityType.QUEUE
+            db_session,
+            models.EntryPoint,
+            exp,
+            [],
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.EXPERIMENT,
         )
 
 
@@ -1970,7 +1990,13 @@ def test_unlink_child(db_session, fake_data, account):
     db_session.commit()
 
     assert len(exp.children) == 2
-    utils.unlink_child(db_session, exp, ep1, EntityType.ENTRY_POINT)
+    utils.unlink_child(
+        db_session,
+        exp,
+        ep1,
+        EntityType.ENTRY_POINT,
+        parent_resource_type=EntityType.EXPERIMENT,
+    )
     db_session.commit()
 
     assert exp.children == [ep2.resource]
@@ -1978,7 +2004,13 @@ def test_unlink_child(db_session, fake_data, account):
 
 def test_unlink_child_parent_not_exist(db_session):
     with pytest.raises(EntityDoesNotExistError):
-        utils.unlink_child(db_session, 1, 2, EntityType.QUEUE)
+        utils.unlink_child(
+            db_session,
+            1,
+            2,
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.EXPERIMENT,
+        )
 
 
 def test_unlink_child_child_not_exist(db_session, fake_data, account):
@@ -1987,7 +2019,13 @@ def test_unlink_child_child_not_exist(db_session, fake_data, account):
     db_session.commit()
 
     with pytest.raises(EntityDoesNotExistError):
-        utils.unlink_child(db_session, exp, 999999, EntityType.QUEUE)
+        utils.unlink_child(
+            db_session,
+            exp,
+            999999,
+            EntityType.QUEUE,
+            parent_resource_type=EntityType.EXPERIMENT,
+        )
 
 
 def test_unlink_parents(db_session, fake_data, account):
