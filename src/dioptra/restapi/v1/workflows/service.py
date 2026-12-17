@@ -635,12 +635,17 @@ class ResourceImportService(object):
                     #       refactored to use the data access layer.
                     plugin_resource = aliased(models.Resource)
                     plugin_file_resource = aliased(models.Resource)
+                    bound_file = models.PluginFile.__table__.alias("bound_plugin_file")
                     latest_plugin_files_stmt = (
                         select(models.PluginFile)
                         .join(
+                            bound_file,
+                            bound_file.c.resource_id == models.PluginFile.resource_id,
+                        )
+                        .join(
                             models.PluginPluginFile,
                             models.PluginPluginFile.plugin_file_resource_snapshot_id
-                            == models.PluginFile.resource_snapshot_id,
+                            == bound_file.c.resource_snapshot_id,
                         )
                         .join(
                             models.Plugin,
