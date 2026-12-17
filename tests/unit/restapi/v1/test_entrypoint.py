@@ -3285,6 +3285,56 @@ def test_put_name_conflict_rolls_back_replaced_associations(
     }
 
 
+@pytest.mark.parametrize("deleted_role", ["plugins", "artifactPlugins"])
+def test_new_entrypoint_snapshots_reject_retained_deleted_plugins(
+    client,
+    dioptra_client,
+    auth_account,
+    entrypoint_binding_selection,
+    registered_plugins,
+    db_session,
+    deleted_role,
+):
+    """Retained deleted bindings block new snapshots, but can be removed."""
+    deleted_id, graph_plugin_id = entrypoint_binding_selection["plugins"]
+    other_id = registered_plugins["plugin1"]["id"]
+    new_id = registered_plugins["plugin2"]["id"]
+    response = dioptra_client.entrypoints.create(
+        group_id=auth_account["default_group_id"],
+        name="deleted-binding",
+        task_graph="only:\n  task_b: []\n",
+        plugins=[graph_plugin_id, other_id]
+        + ([deleted_id] if deleted_role == "plugins" else []),
+        artifact_plugins=[other_id]
+        + ([deleted_id] if deleted_role == "artifactPlugins" else []),
+    )
+    assert response.status_code == HTTPStatus.OK, response.text
+    entrypoint = response.json()
+    entrypoint_id = entrypoint["id"]
+    url = f"/api/v1/entrypoints/{entrypoint_id}"
+    assert dioptra_client.plugins.delete_by_id(deleted_id).status_code == HTTPStatus.OK
+    before = _entrypoint_lifecycle_state(db_session, entrypoint_id)
+
+    for role in ("plugins", "artifactPlugins"):
+        response = client.post(f"{url}/{role}", json={role: [new_id]})
+        assert response.status_code == HTTPStatus.LOCKED, response.json
+        assert _entrypoint_lifecycle_state(db_session, entrypoint_id) == before
+
+    response = client.delete(f"{url}/{deleted_role}/{other_id}")
+    assert response.status_code == HTTPStatus.LOCKED, response.json
+    assert _entrypoint_lifecycle_state(db_session, entrypoint_id) == before
+
+    response = client.delete(f"{url}/{deleted_role}/{deleted_id}")
+    assert response.status_code == HTTPStatus.OK, response.json
+    after = _entrypoint_lifecycle_state(db_session, entrypoint_id)
+    assert len(after["snapshots"]) == len(before["snapshots"]) + 1
+    for snapshot_id, snapshot in before["snapshots"].items():
+        assert after["snapshots"][snapshot_id] == snapshot
+    binding_key = "plugins" if deleted_role == "plugins" else "artifact_plugins"
+    latest = dioptra_client.entrypoints.get_by_id(entrypoint_id).json()["snapshot"]
+    assert deleted_id not in after["snapshots"][latest][binding_key]
+
+
 def test_delete_task_plugin_preserves_shared_artifact_plugin(
     dioptra_client: DioptraClient[DioptraResponseProtocol],
     auth_account: dict[str, Any],

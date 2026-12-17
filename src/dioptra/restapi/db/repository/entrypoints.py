@@ -576,7 +576,7 @@ class EntrypointRepository:
         target_entrypoint: EntryPoint,
         exclude_plugin_ids: set[int] | None = None,
     ) -> Sequence[Plugin]:
-        """Copy task plugin relationships from one entrypoint snapshot to another."""
+        """Copy task plugin bindings, rejecting deleted plugins unless excluded."""
         exclude_plugin_ids = exclude_plugin_ids or set()
         plugins = [
             entrypoint_plugin.plugin
@@ -584,6 +584,9 @@ class EntrypointRepository:
             if entrypoint_plugin.plugin.resource_id not in exclude_plugin_ids
         ]
 
+        utils.assert_resources_exist(
+            self.session, plugins, utils.DeletionPolicy.NOT_DELETED
+        )
         for plugin in plugins:
             self._append_entrypoint_plugin(target_entrypoint, plugin)
 
@@ -595,7 +598,7 @@ class EntrypointRepository:
         target_entrypoint: EntryPoint,
         exclude_plugin_ids: set[int] | None = None,
     ) -> Sequence[Plugin]:
-        """Copy artifact plugin relationships from one entrypoint snapshot to another."""
+        """Copy artifact plugin bindings, rejecting deleted plugins unless excluded."""
         exclude_plugin_ids = exclude_plugin_ids or set()
         plugins = [
             artifact_plugin.plugin
@@ -603,6 +606,9 @@ class EntrypointRepository:
             if artifact_plugin.plugin.resource_id not in exclude_plugin_ids
         ]
 
+        utils.assert_resources_exist(
+            self.session, plugins, utils.DeletionPolicy.NOT_DELETED
+        )
         for plugin in plugins:
             self._append_entrypoint_artifact_plugin(target_entrypoint, plugin)
 
