@@ -29,16 +29,21 @@ import tarfile
 import tempfile
 import zipfile
 from collections.abc import Callable
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
 from dioptra.client.utils import FileTypes
+from dioptra.restapi.db import models
+from dioptra.restapi.db.repository.plugins import PluginRepository
 
 DownloadBundle = Callable[[str, int, int, FileTypes], Path]
+
 
 # -- Helpers ---------------------------------------------------------------------------
 
@@ -340,6 +345,131 @@ def download_bundle(
 
 
 # -- Tests -----------------------------------------------------------------------------
+
+
+def test_stale_plugin_write_has_consistent_recoverable_membership(
+    dioptra_client,
+    auth_account,
+    registered_plugin_with_files,
+    db_session,
+    client,
+    monkeypatch,
+    download_bundle,
+):
+    """Force a stale second write and ensure its lost file does not reserve its name."""
+    plugin_id = registered_plugin_with_files["plugin"]["id"]
+    base_json = dioptra_client.plugins.get_by_id(plugin_id).json()
+    base = db_session.scalar(
+        select(models.Plugin).where(
+            models.Plugin.resource_snapshot_id == base_json["snapshot"]
+        )
+    )
+    assert base is not None
+    original_names = {file.filename for file in base.plugin_files}
+    winning_names = original_names | {"y.py"}
+
+    def upload(name):
+        return dioptra_client.plugins.files.create(
+            plugin_id, filename=name, contents=f"# {name}", function_tasks=[]
+        )
+
+    def filenames(endpoint, resource_id, snapshot_id):
+        archive = download_bundle(endpoint, resource_id, snapshot_id, FileTypes.ZIP)
+        return {
+            Path(name).name
+            for name in bundle_files(read_bundle(archive, FileTypes.ZIP))
+        }
+
+    # Force both uploads to start from the same plugin snapshot.
+    displaced_file = upload("x.py")
+    assert displaced_file.status_code == HTTPStatus.OK
+    displaced_file_id = displaced_file.json()["id"]
+    historical_snapshot_id = dioptra_client.plugins.get_by_id(plugin_id).json()[
+        "snapshot"
+    ]
+    get_one = PluginRepository.get_one
+
+    def stale_lookup(repo, resource_id, *args, **kwargs):
+        if resource_id == plugin_id:
+            return base
+        return get_one(repo, resource_id, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PluginRepository, "get_one", stale_lookup)
+        winning_file = upload("y.py")
+    assert winning_file.status_code == HTTPStatus.OK
+    winning_file_id = winning_file.json()["id"]
+    winning_snapshot_id = dioptra_client.plugins.get_by_id(plugin_id).json()["snapshot"]
+
+    # Current listing and individual operations agree that x.py is no longer a member.
+    for show_deleted in (False, True):
+        response = client.get(
+            f"/api/v1/plugins/{plugin_id}/files",
+            query_string={"showDeleted": str(show_deleted).lower()},
+        )
+        assert response.status_code == HTTPStatus.OK
+        listing = response.json
+        assert {file["filename"] for file in listing["data"]} == winning_names
+        assert listing["totalNumResults"] == len(winning_names)
+    assert (
+        dioptra_client.plugins.files.get_by_id(plugin_id, displaced_file_id).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    assert (
+        dioptra_client.plugins.files.modify_by_id(
+            plugin_id,
+            displaced_file_id,
+            filename="x.py",
+            contents="# update",
+            function_tasks=[],
+        ).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    assert (
+        dioptra_client.plugins.files.delete_by_id(
+            plugin_id, displaced_file_id
+        ).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+
+    # Historical bundles retain x.py; current plugin and entrypoint bundles omit it.
+    assert filenames(
+        "plugin_files", plugin_id, historical_snapshot_id
+    ) == original_names | {"x.py"}
+    assert filenames("plugin_files", plugin_id, winning_snapshot_id) == winning_names
+    entrypoint = dioptra_client.entrypoints.create(
+        group_id=auth_account["default_group_id"],
+        name="stale-file-bundle",
+        task_graph="message:\n  hello_world: world\n",
+        plugins=[plugin_id],
+        artifact_plugins=[plugin_id],
+    )
+    assert entrypoint.status_code == HTTPStatus.OK, entrypoint.text
+    for endpoint in ("entrypoint_plugins", "entrypoint_artifact_plugins"):
+        assert (
+            filenames(endpoint, entrypoint.json()["id"], entrypoint.json()["snapshot"])
+            == winning_names
+        )
+
+    # Re-upload repairs the lost update and reserves the name for the replacement.
+    replacement = upload("x.py")
+    assert replacement.status_code == HTTPStatus.OK
+    assert replacement.json()["id"] != displaced_file_id
+    assert (
+        dioptra_client.plugins.files.modify_by_id(
+            plugin_id,
+            winning_file_id,
+            filename="x.py",
+            contents="# duplicate",
+            function_tasks=[],
+        ).status_code
+        == HTTPStatus.CONFLICT
+    )
+    assert dioptra_client.plugins.delete_by_id(plugin_id).status_code == HTTPStatus.OK
+    for file_id in (winning_file_id, replacement.json()["id"]):
+        response = dioptra_client.plugins.files.get_by_id(plugin_id, file_id)
+        assert response.status_code == HTTPStatus.OK
+        assert response.json()["deleted"] is True
 
 
 @pytest.mark.parametrize(

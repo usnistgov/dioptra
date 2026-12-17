@@ -211,18 +211,15 @@ class PluginIdService(object):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
         plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.NOT_DELETED)
-        plugin_files = plugin.plugin_files
-
-        new_plugin = models.Plugin(
-            name=name,
-            description=description,
-            resource=plugin.resource,
-            creator=current_user,
-        )
 
         with self._uow(commit):
+            new_plugin = models.Plugin(
+                name=name,
+                description=description,
+                resource=plugin.resource,
+                creator=current_user,
+            )
             self._uow.plugin_repo.create_snapshot(new_plugin)
-            self._uow.plugin_repo.associate_plugin_files(new_plugin, plugin_files)
 
         log.debug(
             "Plugin modification successful",
@@ -232,7 +229,7 @@ class PluginIdService(object):
         )
 
         return utils.PluginWithFilesDict(
-            plugin=new_plugin, plugin_files=plugin_files, has_draft=False
+            plugin=new_plugin, plugin_files=new_plugin.plugin_files, has_draft=False
         )
 
     def delete(self, plugin_id: int, commit: bool = True, **kwargs) -> dict[str, Any]:
@@ -254,9 +251,6 @@ class PluginIdService(object):
 
         with self._uow(commit):
             self._uow.plugin_repo.delete(plugin)
-
-            for plugin_file in plugin.plugin_files:
-                self._uow.plugin_repo.delete_file(plugin_file)
 
         log.debug(
             "Plugin and associated files deleted",
@@ -379,17 +373,9 @@ class PluginIdFileService(ServiceContextService):
 
         plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.NOT_DELETED)
 
-        # a new plugin file creates a new plugin snapshot
-        new_plugin = models.Plugin(
-            name=plugin.name,
-            description=plugin.description,
-            resource=plugin.resource,
-            creator=current_user,
-        )
-
         resource = models.Resource(
             resource_type=EntityType.PLUGIN_FILE.db_table_name,
-            owner=new_plugin.resource.owner,
+            owner=plugin.resource.owner,
         )
         new_plugin_file = models.PluginFile(
             filename=filename,
@@ -400,11 +386,7 @@ class PluginIdFileService(ServiceContextService):
         )
 
         with self._uow(commit):
-            self._uow.plugin_repo.create_snapshot(new_plugin)
-            self._uow.plugin_repo.create_file(new_plugin_file, plugin_id=plugin_id)
-
-            new_plugin_files = list(plugin.plugin_files) + [new_plugin_file]
-            self._uow.plugin_repo.associate_plugin_files(new_plugin, new_plugin_files)
+            self._uow.plugin_repo.create_file(new_plugin_file, plugin)
 
             type_ids = _get_referenced_parameter_types(function_tasks, artifact_tasks)
             types = self._uow.type_repo.get_exact(type_ids, DeletionPolicy.NOT_DELETED)
@@ -525,8 +507,7 @@ class PluginIdFileService(ServiceContextService):
         plugin_file_ids = [file.resource_id for file in plugin.plugin_files]
 
         with self._uow():
-            for plugin_file in plugin.plugin_files:
-                self._uow.plugin_repo.delete_file(plugin_file)
+            self._uow.plugin_repo.delete_files(plugin, current_user)
 
         log.debug(
             "Plugin files deleted",
@@ -637,14 +618,6 @@ class PluginIdFileIdService(ServiceContextService):
         )
         plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.NOT_DELETED)
 
-        # a modification to a plugin file creates a new plugin snapshot
-        new_plugin = models.Plugin(
-            name=plugin.name,
-            description=plugin.description,
-            resource=plugin.resource,
-            creator=current_user,
-        )
-
         updated_plugin_file = models.PluginFile(
             filename=filename,
             contents=contents,
@@ -654,19 +627,7 @@ class PluginIdFileIdService(ServiceContextService):
         )
 
         with self._uow(commit):
-            self._uow.plugin_repo.create_snapshot(new_plugin)
-            self._uow.plugin_repo.create_file_snapshot(
-                updated_plugin_file, plugin_id=plugin_id
-            )
-
-            new_plugin_files = {
-                plugin_file.resource_id: plugin_file
-                for plugin_file in plugin.plugin_files
-            }
-            new_plugin_files[updated_plugin_file.resource_id] = updated_plugin_file
-            self._uow.plugin_repo.associate_plugin_files(
-                new_plugin, list(new_plugin_files.values())
-            )
+            self._uow.plugin_repo.create_file_snapshot(updated_plugin_file, plugin)
 
             type_ids = _get_referenced_parameter_types(function_tasks, artifact_tasks)
             types = self._uow.type_repo.get_exact(type_ids, DeletionPolicy.NOT_DELETED)
@@ -704,22 +665,8 @@ class PluginIdFileIdService(ServiceContextService):
         )
         plugin = self._uow.plugin_repo.get_one(plugin_id, DeletionPolicy.NOT_DELETED)
 
-        new_plugin = models.Plugin(
-            name=plugin.name,
-            description=plugin.description,
-            resource=plugin.resource,
-            creator=current_user,
-        )
-        new_plugin_files = [
-            existing_plugin_file
-            for existing_plugin_file in plugin.plugin_files
-            if existing_plugin_file.resource_id != plugin_file_id
-        ]
-
         with self._uow():
-            self._uow.plugin_repo.create_snapshot(new_plugin)
-            self._uow.plugin_repo.associate_plugin_files(new_plugin, new_plugin_files)
-            self._uow.plugin_repo.delete_file(plugin_file)
+            self._uow.plugin_repo.delete_file(plugin, plugin_file, current_user)
 
         log.debug("Plugin file deleted", plugin_id=plugin_id)
         return {"status": "Success", "id": [plugin_file_id]}
