@@ -20,13 +20,12 @@ from typing import Any
 
 import structlog
 from flask_login import current_user
-from injector import inject
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils import DeletionPolicy
-from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import EntityDoesNotExistError
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
@@ -34,19 +33,8 @@ from dioptra.restapi.v1.shared.search_parser import parse_search_text
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class QueueService(object):
+class QueueService(UnitOfWorkService):
     """The service methods for registering and managing queues by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the queue service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def create(
         self,
@@ -83,14 +71,8 @@ class QueueService(object):
             name=name, description=description, resource=resource, creator=current_user
         )
 
-        try:
+        with self._uow(commit):
             self._uow.queue_repo.create(new_queue)
-        except Exception:
-            self._uow.rollback()
-            raise
-
-        if commit:
-            self._uow.commit()
         log.debug(
             "Queue registration successful",
             queue_id=new_queue.resource_id,
@@ -159,19 +141,8 @@ class QueueService(object):
         return list(queues_dict.values()), total_num_queues
 
 
-class QueueIdService(object):
+class QueueIdService(UnitOfWorkService):
     """The service methods for registering and managing queues by their unique id."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork) -> None:
-        """Initialize the queue service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
@@ -264,14 +235,9 @@ class QueueIdService(object):
             resource=queue.resource,
             creator=current_user,
         )
-        try:
-            self._uow.queue_repo.create_snapshot(new_queue)
-        except Exception:
-            self._uow.rollback()
-            raise
 
-        if commit:
-            self._uow.commit()
+        with self._uow(commit):
+            self._uow.queue_repo.create_snapshot(new_queue)
 
         log.debug(
             "Queue modification successful",
@@ -296,7 +262,7 @@ class QueueIdService(object):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        with self._uow:
+        with self._uow():
             # No-op if already deleted
             self._uow.queue_repo.unlink_entrypoints(queue_id)
             self._uow.queue_repo.delete(queue_id)
@@ -306,19 +272,8 @@ class QueueIdService(object):
         return {"status": "Success", "queue_id": queue_id}
 
 
-class QueueIdsService(object):
+class QueueIdsService(UnitOfWorkService):
     """The service methods for retrieving queues from a list of ids."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork):
-        """Initialize the queue IDs service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
@@ -357,19 +312,8 @@ class QueueIdsService(object):
         return list(queues)
 
 
-class QueueNameService(object):
+class QueueNameService(UnitOfWorkService):
     """The service methods for managing queues by their name."""
-
-    @inject
-    def __init__(self, uow: UnitOfWork):
-        """Initialize the queue name service.
-
-        All arguments are provided via dependency injection.
-
-        Args:
-            uow: A UnitOfWork instance
-        """
-        self._uow = uow
 
     def get(
         self,
