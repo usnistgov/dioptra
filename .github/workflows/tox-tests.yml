@@ -19,10 +19,30 @@ name: Tox tests
 on:
   push:
     branches:
-      - "**"
+      - main
+      - dev
     tags:
       - "*.*.*"
+  pull_request:
+    branches:
+      - main
+      - dev
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      branch:
+        description: Branch to test (main or dev).
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    tox-tests-${{ inputs.branch && format('run-{0}-{1}', github.run_id, inputs.branch) ||
+                  (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id)) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linting-and-style-checks:
@@ -37,7 +57,43 @@ jobs:
           - "mypy"
 
     steps:
-      - uses: actions/checkout@v7
+      - &validate-branch
+        name: Validate the requested branch
+        # The workflow ref identifies the caller even if it passed an empty branch.
+        if: >-
+          ${{ inputs.branch != '' ||
+              !startsWith(github.workflow_ref, format('{0}/.github/workflows/tox-tests.yml@', github.repository)) }}
+        shell: bash
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if [[ "$BRANCH" != main && "$BRANCH" != dev ]]; then
+            echo "::error::The branch must be main or dev."
+            exit 1
+          fi
+
+      - &checkout-event
+        name: Check out the triggering commit
+        if: ${{ !inputs.branch }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && matrix.tox-testenv == 'gitlint' && '0' || '1' }}
+
+      - &checkout-main
+        name: Check out main
+        if: ${{ inputs.branch == 'main' }}
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+
+      - &checkout-dev
+        name: Check out dev
+        if: ${{ inputs.branch == 'dev' }}
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/dev
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -47,7 +103,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: run tox
+        if: ${{ github.event_name != 'pull_request' || matrix.tox-testenv != 'gitlint' }}
         run: uvx -p ${{ matrix.python-version }} tox run -e ${{ matrix.tox-testenv }}
+
+      - name: Lint the pull request head commit
+        if: ${{ github.event_name == 'pull_request' && matrix.tox-testenv == 'gitlint' }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: uvx -p ${{ matrix.python-version }} tox run -e gitlint -- --config .gitlint --commit "$PR_HEAD_SHA"
 
   unit-tests:
     runs-on: ${{ matrix.os }}
@@ -61,7 +124,10 @@ jobs:
           - "pytest-extra"
 
     steps:
-      - uses: actions/checkout@v7
+      - *validate-branch
+      - *checkout-event
+      - *checkout-main
+      - *checkout-dev
 
       - name: install English words dictionary
         if: ${{ matrix.os == 'ubuntu-24.04' }}
@@ -81,5 +147,5 @@ jobs:
         if: ${{ contains(matrix.tox-testenv, 'pytest-cov') }}
         uses: actions/upload-artifact@v7
         with:
-          name: code-coverage-report-${{ matrix.os }}-${{ matrix.python-version }}
+          name: code-coverage-report-${{ matrix.os }}-${{ matrix.python-version }}${{ inputs.branch && format('-{0}', inputs.branch) || '' }}
           path: coverage

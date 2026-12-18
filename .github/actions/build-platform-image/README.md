@@ -18,7 +18,7 @@ https://creativecommons.org/licenses/by/4.0/legalcode
 -->
 # Build platform image
 
-Build and push one Dioptra service image to GHCR by digest for one target platform. The action uploads the platform digest for an index publisher to download.
+Build one Dioptra service image for one target platform. By default the action pushes the image to GHCR by digest and uploads the platform digest for an index publisher to download. Set `push` to `"false"` to validate the build using only the build cache.
 
 ## Usage
 
@@ -43,6 +43,7 @@ The example takes the creation timestamp from an earlier step with ID `metadata`
 | --- | --- | --- |
 | `service` | Yes | Dioptra service name used in `docker/Dockerfile.<service>` and the image repository name. |
 | `platform` | Yes | Build target in OS and architecture form, such as `linux/amd64`. |
+| `push` | No | Set to `"true"` to push the platform image and upload its digest, or `"false"` to build for validation. Defaults to `"true"`. |
 | `ref` | Yes | Commit or tag of the image source tree. |
 | `overlay-ref` | No | Commit whose `docker/` and `uv.lock` replace those paths after checkout. |
 | `version-label` | Yes | Version or branch identifier to record in the image. |
@@ -53,12 +54,12 @@ The example takes the creation timestamp from an earlier step with ID `metadata`
 
 ## Output
 
-The `digest` output is the full SHA-256 digest reported by Docker Buildx for the platform image.
+When `push` is `"true"`, the `digest` output is the full SHA-256 digest reported by Docker Buildx for the platform image. With `push` set to `"false"`, the output is empty.
 
 ## Requirements
 
 - Check out the repository at the workflow's revision in the workspace root. The action checks out the image source in `image-source/` and builds from that directory.
-- Log in to GHCR before invoking the action. The job needs permission to push to `ghcr.io/<owner>/dioptra/<service>`.
+- When `push` is `"true"`, log in to GHCR before invoking the action. The job needs permission to push to `ghcr.io/<owner>/dioptra/<service>`.
 - Use a Linux runner with Docker and Git on `PATH`. Restoring an overlay requires Git 2.23 or later. The action installs Docker Buildx.
 
 ## Image labels
@@ -76,4 +77,4 @@ Each label has the prefix `org.opencontainers.image.`.
 
 ## Artifact
 
-The action uploads one file named for the platform with `/` replaced by `-`. It contains the full digest and is available for one day in the `platform-digest-<service>-<platform>` artifact. For example, the REST API Linux amd64 artifact is `platform-digest-restapi-linux-amd64`.
+When `push` is `"true"`, the action uploads one file named for the platform with `/` replaced by `-`. It contains the full digest and is available for one day in the `platform-digest-<service>-<platform>` artifact. For example, the REST API Linux amd64 artifact is `platform-digest-restapi-linux-amd64`. A build with `push` set to `"false"` skips both the platform digest artifact and the Docker build record upload.

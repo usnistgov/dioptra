@@ -1,0 +1,92 @@
+# This Software (Dioptra) is being made available as a public service by the
+# National Institute of Standards and Technology (NIST), an Agency of the United
+# States Department of Commerce. This software was developed in part by employees of
+# NIST and in part by NIST contractors. Copyright in portions of this software that
+# were developed by NIST contractors has been licensed or assigned to NIST. Pursuant
+# to Title 17 United States Code Section 105, works of NIST employees are not
+# subject to copyright protection in the United States. However, NIST may hold
+# international copyright in software created by its employees and domestic
+# copyright (or licensing rights) in portions of software that were assigned or
+# licensed to NIST. To the extent that NIST holds copyright in this software, it is
+# being made available under the Creative Commons Attribution 4.0 International
+# license (CC BY 4.0). The disclaimers of the CC BY 4.0 license apply to all parts
+# of the software developed or licensed by NIST.
+#
+# ACCESS THE FULL CC BY 4.0 LICENSE HERE:
+# https://creativecommons.org/licenses/by/4.0/legalcode
+
+name: Pull request images
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - .dockerignore
+      - docker/**
+      - src/dioptra/**
+      - pyproject.toml
+      - uv.lock
+      - README.md
+      - LICENSE
+      - wsgi.py
+      - .github/workflows/pull-request-images.yml
+      - .github/actions/build-platform-image/**
+      - .github/actions/remove-extra-software/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-images-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: ${{ !github.event.pull_request.draft }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - nginx
+          - mlflow-tracking
+          - restapi
+          - pytorch-cpu
+          - tensorflow2-cpu
+          - pytorch-gpu
+          - tensorflow2-gpu
+        platform:
+          - linux/amd64
+          - linux/arm64
+        exclude:
+          # GPU images are only built for amd64.
+          - platform: linux/arm64
+            service: pytorch-gpu
+          - platform: linux/arm64
+            service: tensorflow2-gpu
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out workflow source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - name: Build the platform image
+        uses: ./.github/actions/build-platform-image
+        with:
+          service: ${{ matrix.service }}
+          platform: ${{ matrix.platform }}
+          ref: ${{ github.sha }}
+          version-label: ${{ format('pr-{0}', github.event.pull_request.number) }}
+          created: "1970-01-01T00:00:00Z"
+          push: "false"
