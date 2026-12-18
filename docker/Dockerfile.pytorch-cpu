@@ -144,14 +144,8 @@ FROM build-base AS build-venv
 COPY --chown=root:root --chmod=0644 LICENSE /code/LICENSE
 COPY --chown=root:root --chmod=0644 pyproject.toml /code/pyproject.toml
 COPY --chown=root:root --chmod=0644 README.md /code/README.md
-COPY --chown=root:root --chmod=0644 tox.ini /code/tox.ini
 COPY --chown=root:root --chmod=0644 uv.lock /code/uv.lock
-COPY --chown=root:root --chmod=0644 docs/make.bat /code/docs/make.bat
-COPY --chown=root:root --chmod=0644 docs/Makefile /code/docs/Makefile
-COPY --chown=root:root docs/assets /code/docs/assets
-COPY --chown=root:root docs/source /code/docs/source
 COPY --chown=root:root src/dioptra /code/src/dioptra
-COPY --chown=root:root tests /code/tests
 
 WORKDIR /code
 
