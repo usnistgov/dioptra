@@ -16,7 +16,7 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 
 # Runs only when called by another workflow. Builds, pushes and signs Dioptra service images.
-# Callers: branch-images.yml, maintenance-images.yml, release.yml.
+# Callers: maintenance-images.yml, release.yml.
 # Callers must grant actions: read, contents: read and packages: write.
 name: Build and sign service images
 

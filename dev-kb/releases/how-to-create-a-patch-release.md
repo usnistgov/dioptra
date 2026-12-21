@@ -168,7 +168,7 @@ Open a pull request from `release-<version>` into `main` titled `Release Dioptra
 
 ## Step 6: Wait for the Checks
 
-Wait for all release branch and pull request checks to pass (`Tox tests`, `Sphinx documentation`, `Branch and pull request images`, `Frontend Playwright e2e`, and `Frontend checks`). See [Release review and adoption](release-workflow-reference.md#release-review-and-main-adoption) for details.
+Wait for all release branch and pull request checks to pass (`Tox tests`, `Sphinx documentation`, `Pull request images`, `Frontend Playwright e2e`, and `Frontend checks`). See [Release review and adoption](release-workflow-reference.md#release-review-and-main-adoption) for details.
 
 <a id="step-7-update-main"></a>
 

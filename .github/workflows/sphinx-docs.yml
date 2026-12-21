@@ -19,22 +19,72 @@ name: Sphinx documentation
 on:
   push:
     branches:
-      - "**"
+      - main
+      - dev
     tags:
       - "*.*.*"
+  pull_request:
+    branches:
+      - main
+      - dev
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      branch:
+        description: Branch to build documentation from (main or dev).
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # Serialize direct main runs across both the build and deployment jobs.
+  group: >-
+    sphinx-docs-${{ inputs.branch && format('run-{0}-{1}', github.run_id, inputs.branch) ||
+                    (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+                     (github.ref == 'refs/heads/main' && 'main' || github.run_id)) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   docs:
     runs-on: ubuntu-24.04
-    concurrency:
-      # Serialize main deployments and give each other build its own group.
-      group: sphinx-docs-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
-      cancel-in-progress: false
+    outputs:
+      completed: ${{ steps.completed-build.outputs.completed }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Validate the requested branch
+        # The workflow ref identifies the caller even if it passed an empty branch.
+        if: >-
+          ${{ inputs.branch != '' ||
+              !startsWith(github.workflow_ref, format('{0}/.github/workflows/sphinx-docs.yml@', github.repository)) }}
+        shell: bash
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          if [[ "$BRANCH" != main && "$BRANCH" != dev ]]; then
+            echo "::error::The branch must be main or dev."
+            exit 1
+          fi
+
+      - name: Check out the triggering commit
+        if: ${{ !inputs.branch }}
+        uses: actions/checkout@v7
         with:
           fetch-depth: ${{ github.ref == 'refs/heads/main' && '0' || '1' }}
+
+      - name: Check out main
+        if: ${{ inputs.branch == 'main' }}
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+
+      - name: Check out dev
+        if: ${{ inputs.branch == 'dev' }}
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/dev
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -51,7 +101,12 @@ jobs:
 
       - name: Check for a completed image build
         id: completed-build
-        if: ${{ github.ref == 'refs/heads/main' && vars.DOCS_SITE_URL != '' && vars.DOCS_PUBLISH_BRANCH != '' }}
+        # The workflow ref identifies the caller when this workflow is reused.
+        if: >-
+          ${{ !inputs.branch && github.ref == 'refs/heads/main' &&
+              startsWith(github.workflow_ref, format('{0}/.github/workflows/sphinx-docs.yml@', github.repository)) &&
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+              vars.DOCS_SITE_URL != '' && vars.DOCS_PUBLISH_BRANCH != '' }}
         shell: bash
         env:
           REGISTRY_OWNER: ${{ github.repository_owner }}
@@ -92,12 +147,42 @@ jobs:
       - name: archive the documentation
         uses: actions/upload-artifact@v7
         with:
+          name: docs-build${{ inputs.branch && format('-{0}', inputs.branch) || '' }}
+          path: docs/build
+          include-hidden-files: ${{ steps.completed-build.outputs.completed == 'true' }}
+
+      - name: Report skipped documentation deployment
+        if: >-
+          ${{ !cancelled() && !inputs.branch && github.ref == 'refs/heads/main' &&
+              startsWith(github.workflow_ref, format('{0}/.github/workflows/sphinx-docs.yml@', github.repository)) &&
+              (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+              (vars.DOCS_SITE_URL == '' || vars.DOCS_PUBLISH_BRANCH == '') }}
+        run: |
+          echo "Documentation deployment skipped. Set both DOCS_SITE_URL and DOCS_PUBLISH_BRANCH to enable it." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: docs
+    if: >-
+      ${{ !inputs.branch && github.ref == 'refs/heads/main' &&
+          startsWith(github.workflow_ref, format('{0}/.github/workflows/sphinx-docs.yml@', github.repository)) &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          needs.docs.outputs.completed == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the documentation
+        uses: actions/download-artifact@v8
+        with:
           name: docs-build
           path: docs/build
 
       - name: deploy documentation to github pages
         uses: peaceiris/actions-gh-pages@v4
-        if: ${{ steps.completed-build.outputs.completed == 'true' }}
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: docs/build
@@ -105,8 +190,3 @@ jobs:
           user_name: "github-actions[bot]"
           user_email: "github-actions[bot]@users.noreply.github.com"
           commit_message: ${{ github.event.head_commit.message }}
-
-      - name: Report skipped documentation deployment
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (vars.DOCS_SITE_URL == '' || vars.DOCS_PUBLISH_BRANCH == '') }}
-        run: |
-          echo "Documentation deployment skipped. Set both DOCS_SITE_URL and DOCS_PUBLISH_BRANCH to enable it." >> "$GITHUB_STEP_SUMMARY"

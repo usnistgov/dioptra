@@ -34,12 +34,13 @@ Container images are built from the repository source tree and `uv.lock`, not fr
 
 | Workflow | Triggers | Actions | Failure behavior |
 | --- | --- | --- | --- |
-| [release.yml](../../.github/workflows/release.yml) | Pushes to `main` and `dev`, tag pushes matching `*.*.*` for recovery, and manual dispatch (dry run by default). | Tests and builds the detected release, tags the commit, uploads to PyPI or TestPyPI via trusted publishing, and tags the completed images. | Failed tests or image builds block tagging and upload. A failed upload blocks image completion. |
-| [branch-images.yml](../../.github/workflows/branch-images.yml) | Pushes to `main` and `dev` and PRs targeting those branches. | Builds and signs branch and PR image indexes and applies the branch, PR, or commit SHA tags listed below. | A signing failure can leave an already-published branch or PR tag. |
-| [reusable-build-images.yml](../../.github/workflows/reusable-build-images.yml) | Called by the branch, release, and maintenance workflows. | Builds platform images, publishes and signs service indexes, and returns their digests and build start time. | Retries index publication and signing before failing the caller's build job. |
+| [release.yml](../../.github/workflows/release.yml) | Pushes to `main` and `dev`, tag pushes matching `*.*.*` for recovery, and manual dispatch (dry run by default). | Builds images once per push to `main` or `dev` and applies branch and full commit SHA tags. For a release, it runs tests, tags the commit, uploads to PyPI or TestPyPI via trusted publishing, and tags the completed images. | Failed tests or image builds block Git tagging and upload. A failed upload blocks image completion. |
+| [pull-request-images.yml](../../.github/workflows/pull-request-images.yml) | PRs targeting `main` or `dev` that change image inputs. | Skips drafts and builds the service images without pushing or signing them. | Reports a failed check on the PR. |
+| [reusable-build-images.yml](../../.github/workflows/reusable-build-images.yml) | Called by the release and maintenance workflows. | Builds platform images, publishes and signs service indexes, and returns their digests and build start time. | Retries index publication and signing before failing the caller's build job. |
 | [maintenance-images.yml](../../.github/workflows/maintenance-images.yml) | Sundays at 03:00 UTC (`0 3 * * 0`), pushes to `main` that change `uv.lock`, and manual dispatch (dry run by default). | Rebuilds the latest stable release with `main`'s lockfile and Docker build files, then tags the completed images. | Skips while `main` is ahead of the latest stable tag and reports failures of live runs. |
-| [tox-tests.yml](../../.github/workflows/tox-tests.yml) | Branch pushes, tag pushes, and manual dispatch. | Runs linting, type checks, unit tests, and deployment template tests (`pytest-cookiecutter`). | Reports a failed check on the commit or PR. |
-| [sphinx-docs.yml](../../.github/workflows/sphinx-docs.yml) | Branch pushes, tag pushes, and manual dispatch. | Builds and archives the Sphinx documentation and OpenAPI spec. On `main`, it generates release indexes and deploys once the current version has a completed image build. | Skips index generation and deployment if a documentation site variable is unset or the version has no completed build. |
+| [tox-tests.yml](../../.github/workflows/tox-tests.yml) | Pushes to `main` and `dev`, tag pushes matching `*.*.*`, PRs targeting `main` or `dev`, manual dispatch, and calls from `scheduled-checks.yml`. | Runs linting, type checks, unit tests, and deployment template tests (`pytest-cookiecutter`). | Reports a failed check on the commit or PR. |
+| [sphinx-docs.yml](../../.github/workflows/sphinx-docs.yml) | Pushes to `main` and `dev`, tag pushes matching `*.*.*`, PRs targeting `main` or `dev`, manual dispatch, and build-only calls from `scheduled-checks.yml`. | Builds and archives the Sphinx documentation and OpenAPI spec. On `main`, it generates release indexes and deploys once the current version has a completed image build. | Skips index generation and deployment if a documentation site variable is unset or the version has no completed build. |
+| [scheduled-checks.yml](../../.github/workflows/scheduled-checks.yml) | Thursdays at 08:53 UTC (`53 8 * * 4`) and manual dispatch. | Runs tox and Sphinx on `main` and `dev` without deploying documentation. | Reports failures in a separate issue for each affected branch. |
 | [publish-release-indexes.yml](../../.github/workflows/publish-release-indexes.yml) | Daily at 06:17 UTC and manual dispatch on `main` (`dry_run`). | Updates GitHub Release assets and dispatches `sphinx-docs.yml` when a documentation site index needs updating. It skips the site dispatch if a documentation site variable is unset. | Generation failures stop both operations. Asset upload failures still allow the site dispatch. Scheduled failures are reported through an issue. |
 | [import-historical-build.yml](../../.github/workflows/import-historical-build.yml) | Manual dispatch on `main` (`version`, `digests`, `dry_run`). | The [import script](../../.github/scripts/docs/import-historical-build.md) verifies the seven release images and previews their `<version>-build1` tags by default. Setting `dry_run` to `false` applies the tags in GHCR. | An existing numbered tag or a failed check stops the import. A failure during tagging can leave a partial build. |
 | [refresh-uv-lock.yml](../../.github/workflows/refresh-uv-lock.yml) | Mondays at 08:37 UTC (`37 8 * * 1`) and manual dispatch (`target_branch`, `dry_run`). | Refreshes `main` and `dev` independently, opens or updates PRs, removes obsolete candidates, and dispatches tox and Sphinx validation. | Failed or missing validation fails the target job; the other target continues. |
@@ -52,8 +53,8 @@ See the [lockfile refresh README](../../.github/actions/refresh-uv-lock/README.m
 
 | Event | Behavior |
 | --- | --- |
-| Push of `release-<version>` branch | Runs `tox-tests.yml` and `sphinx-docs.yml` on the branch head. |
-| Pull request into `main` | Runs `branch-images.yml` and `frontend-e2e.yml`, plus `frontend-checks.yml` when frontend paths change. PR workflows run against GitHub's temporary merge ref (`refs/pull/<number>/merge`). |
+| Push of `release-<version>` branch | No workflows run on the `push` event. An open PR triggers the checks below. |
+| Pull request into `main` | Runs `tox-tests.yml`, `sphinx-docs.yml`, and `frontend-e2e.yml`. Frontend changes trigger `frontend-checks.yml`. Changes to image inputs trigger `pull-request-images.yml` on non-draft PRs. Checks use GitHub's temporary merge ref (`refs/pull/<number>/merge`) except for Gitlint, which checks the PR head commit. |
 | Pull request with merge conflicts | GitHub skips `pull_request` workflows until conflicts are resolved. |
 | Fast-forward of `main` to `release-<version>` | Marks the release PR as **Merged** at the exact reviewed commit. |
 | Adoption of a newer stable version on `main` | Runs `release.yml` to tag the adopted commit and publish the stable release to PyPI and GHCR. |
@@ -68,10 +69,10 @@ Stable releases assemble a local `--no-ff` merge commit (`Merge branch 'release-
 | `<version>-build<N>` | One complete, signed and verified set of the seven service images. | Never | The completion job for new builds or the historical import for `build1`. |
 | Exact version, such as `1.2.4` or `1.3.0dev1` | The highest completed build of that version. | Yes | The completion job. |
 | `X.Y`, `X`, `latest` | The highest completed build of the highest stable version in that series, or overall for `latest`. | Yes, including after maintenance builds | The completion job for stable versions. |
-| Full commit SHA | The images built when that commit was pushed to a branch. | Never | Branch push builds, only when the tag is absent. |
-| `main`, `dev` | The images from the latest push to that branch. | Yes | Branch push builds. |
+| Full commit SHA | The images built when that commit was pushed to a branch. | Never | Builds in `release.yml` for pushes to `main` and `dev`, only when the tag is absent. |
+| `main`, `dev` | The images from the latest push to that branch. | Yes | Builds in `release.yml` for pushes to `main` and `dev`. |
 | `weekly`, `weekly-YYYYMMDD` | Historical scheduled builds. | Retired | No current workflow. |
-| `pr-<number>` | The images built from the pull request's merge ref. | Yes | Pull request builds. |
+| `pr-<number>` | Historical builds of the pull request's merge ref. | Retired | No current workflow. |
 
 ## Version validation
 
@@ -111,7 +112,7 @@ Third-party container tags in the deployment template (`postgres`, `redis`, `min
 
 ## Image signing
 
-`reusable-build-images.yml` signs each multi-architecture image index by digest using [`usnistgov/sign-image-fips@v1`](https://github.com/usnistgov/sign-image-fips/blob/v1/action.yml). Release and maintenance indexes are signed before any tag is applied. Branch and PR tags are applied during publication of their indexes. The signing action uses FIPS-mode Cosign, uploads the signing record to Rekor, and verifies the signature. Workflows verify signatures with the key in the `DIOPTRA_PUBLIC_KEY` repository variable. Use [`keys/dioptra.pub`](../../keys/dioptra.pub) to verify signatures outside GitHub Actions.
+`reusable-build-images.yml` signs each multi-architecture image index by digest using [`usnistgov/sign-image-fips@v1`](https://github.com/usnistgov/sign-image-fips/blob/v1/action.yml). Release and maintenance builds receive version tags after signing. On pushes to `main` and `dev`, including pushes that adopt a new version, `release.yml` applies the branch tag when it publishes each index and adds the full commit SHA tag after signing if the tag is absent. Pull request builds are neither pushed nor signed. The signing action uses FIPS-mode Cosign, uploads the signing record to Rekor, and verifies the signature. Workflows verify signatures with the key in the `DIOPTRA_PUBLIC_KEY` repository variable. Use [`keys/dioptra.pub`](../../keys/dioptra.pub) to verify signatures outside GitHub Actions.
 
 ## Failure reporting
 
@@ -122,6 +123,8 @@ A failed run opens or updates an issue labeled `workflow-failure` for its catego
 | `release-<version>` | `release.yml` for a detected release | The user who triggered the run. |
 | `maintenance` | `maintenance-images.yml` | Maintainers listed in [`MAINTENANCE_OWNERS`](#repository-variables). |
 | `release-index-consistency` | Scheduled `publish-release-indexes.yml` runs | Maintainers listed in [`MAINTENANCE_OWNERS`](#repository-variables). |
+| `scheduled-checks-main` | `scheduled-checks.yml` for `main` | None. |
+| `scheduled-checks-dev` | `scheduled-checks.yml` for `dev` | None. |
 
 ## Repository variables
 
