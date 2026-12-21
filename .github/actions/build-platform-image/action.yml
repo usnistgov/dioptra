@@ -15,7 +15,7 @@
 # ACCESS THE FULL CC BY 4.0 LICENSE HERE:
 # https://creativecommons.org/licenses/by/4.0/legalcode
 name: Build platform image
-description: Build and push one Dioptra service image by digest for one platform.
+description: Build one Dioptra service image for one platform and optionally push it by digest.
 
 inputs:
   service:
@@ -24,6 +24,9 @@ inputs:
   platform:
     description: Target platform in OS/architecture form.
     required: true
+  push:
+    description: Push the platform image by digest and upload the digest artifact.
+    default: "true"
   ref:
     description: Commit or tag of the source tree.
     required: true
@@ -49,7 +52,7 @@ inputs:
 outputs:
   digest:
     description: The published platform image digest.
-    value: ${{ steps.build.outputs.digest }}
+    value: ${{ inputs.push == 'true' && steps.build.outputs.digest || '' }}
 
 runs:
   using: composite
@@ -91,16 +94,18 @@ runs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v4
 
-    - name: Build and push by digest
+    - name: Build the platform image
       id: build
       uses: docker/build-push-action@v7
+      env:
+        DOCKER_BUILD_RECORD_UPLOAD: ${{ inputs.push != 'true' && 'false' || env.DOCKER_BUILD_RECORD_UPLOAD }}
       with:
         context: image-source
         file: image-source/docker/Dockerfile.${{ inputs.service }}
         target: final
         platforms: ${{ inputs.platform }}
         pull: true
-        outputs: type=image,name=${{ steps.source.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+        outputs: ${{ inputs.push == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.source.outputs.image) || '' }}
         labels: |
           org.opencontainers.image.title=${{ inputs.service }}
           org.opencontainers.image.description=Provides the ${{ inputs.service }} service.
@@ -115,6 +120,7 @@ runs:
           org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
 
     - name: Export platform digest
+      if: ${{ inputs.push == 'true' }}
       shell: bash
       env:
         DIGEST: ${{ steps.build.outputs.digest }}
@@ -129,6 +135,7 @@ runs:
         printf '%s\n' "$DIGEST" > "$directory/$PLATFORM"
 
     - name: Upload platform digest
+      if: ${{ inputs.push == 'true' }}
       uses: actions/upload-artifact@v7
       with:
         name: platform-digest-${{ inputs.service }}-${{ steps.source.outputs.platform }}

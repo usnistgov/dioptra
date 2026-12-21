@@ -161,6 +161,26 @@ jobs:
     with:
       ref: ${{ needs.detect.outputs.commit }}
       version-label: ${{ needs.detect.outputs.version }}
+      tags: ${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name || '' }}
+      sha-tag: ${{ github.event_name == 'push' && github.ref_type == 'branch' && github.sha || '' }}
+      public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
+      documentation-url: ${{ vars.DOCS_SITE_URL }}
+
+  build-branch:
+    needs: detect
+    # Release detection returns "none" when the version already has a tag.
+    if: ${{ github.event_name == 'push' && github.ref_type == 'branch' && needs.detect.outputs.decision == 'none' }}
+    uses: ./.github/workflows/reusable-build-images.yml
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    secrets: inherit
+    with:
+      ref: ${{ github.sha }}
+      version-label: ${{ github.ref_name }}
+      tags: ${{ github.ref_name }}
+      sha-tag: ${{ github.sha }}
       public-key: ${{ vars.DIOPTRA_PUBLIC_KEY }}
       documentation-url: ${{ vars.DOCS_SITE_URL }}
 
