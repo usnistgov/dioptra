@@ -22,6 +22,7 @@ from injector import inject
 
 from dioptra.restapi.db.db import db
 from dioptra.restapi.db.repository.artifacts import ArtifactRepository
+from dioptra.restapi.db.repository.authorization import AuthorizationRepository
 from dioptra.restapi.db.repository.drafts import DraftsRepository
 from dioptra.restapi.db.repository.entrypoints import EntrypointRepository
 from dioptra.restapi.db.repository.experiments import ExperimentRepository
@@ -29,6 +30,9 @@ from dioptra.restapi.db.repository.groups import GroupRepository
 from dioptra.restapi.db.repository.jobs import JobRepository
 from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.db.repository.queues import QueueRepository
+from dioptra.restapi.db.repository.registration import RegistrationRepository
+from dioptra.restapi.db.repository.snapshots import SnapshotRepository
+from dioptra.restapi.db.repository.tags import TagRepository
 from dioptra.restapi.db.repository.types import TypeRepository
 from dioptra.restapi.db.repository.users import UserRepository
 
@@ -44,6 +48,7 @@ class UnitOfWork(contextlib.AbstractContextManager):
     @inject
     def __init__(self) -> None:
         self.session = db.session
+        self.auth_repo = AuthorizationRepository(self.session)
         self.user_repo = UserRepository(self.session)
         self.group_repo = GroupRepository(self.session)
         self.queue_repo = QueueRepository(self.session)
@@ -54,6 +59,9 @@ class UnitOfWork(contextlib.AbstractContextManager):
         self.type_repo = TypeRepository(self.session)
         self.job_repo = JobRepository(self.session)
         self.artifact_repo = ArtifactRepository(self.session)
+        self.tag_repo = TagRepository(self.session)
+        self.snapshot_repo = SnapshotRepository(self.session)
+        self.registration_repo = RegistrationRepository(self.session)
         self._do_commit = True
 
     def flush(self) -> None:
@@ -83,8 +91,12 @@ class UnitOfWork(contextlib.AbstractContextManager):
         # Rollback if exiting due to a thrown exception
         if exc_type:
             self.rollback()
-
-        self.commit()
+        else:
+            try:
+                self.commit()
+            except Exception:
+                self.rollback()
+                raise
 
         self._do_commit = True
 

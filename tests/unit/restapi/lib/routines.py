@@ -14,6 +14,7 @@
 #
 # ACCESS THE FULL CC BY 4.0 LICENSE HERE:
 # https://creativecommons.org/licenses/by/4.0/legalcode
+from copy import deepcopy
 from http import HTTPStatus
 from typing import Any
 
@@ -28,6 +29,147 @@ from dioptra.client.workflows import WorkflowsCollectionClient
 from dioptra.restapi.v1.shared.resource_service import ResourceDataAdapterType
 
 from . import asserts, helpers
+
+
+def run_resource_visibility_tests(
+    scenario: helpers.ResourceAuthorizationScenario,
+) -> None:
+    """Exclude private resources from direct reads, pages, and counts."""
+    client = scenario.client_for("outsider")
+    response = client.get(f"{scenario.route}/")
+    assert response.status_code == HTTPStatus.OK, response.json
+    assert [item["id"] for item in response.json["data"]] == [scenario.ids["visible"]]
+    assert response.json["totalNumResults"] == 1
+    page = client.get(f"{scenario.route}/?index=1&pageLength=1")
+    assert page.status_code == HTTPStatus.OK, page.json
+    assert page.json["data"] == []
+    assert page.json["totalNumResults"] == 1
+    response = client.get(f"{scenario.route}/{scenario.ids['hidden']}")
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.json
+
+
+def run_snapshot_visibility_tests(
+    scenario: helpers.ResourceAuthorizationScenario,
+) -> None:
+    """Protect both snapshot collection and individual snapshot routes."""
+    client = scenario.client_for("outsider")
+    path = f"{scenario.route}/{scenario.ids['hidden']}/snapshots"
+    for url in (path, f"{path}/{scenario.ids['snapshot']}"):
+        response = client.get(url)
+        assert response.status_code == HTTPStatus.NOT_FOUND, (url, response.json)
+
+
+def run_resource_authorized_crud_tests(
+    scenario: helpers.ResourceAuthorizationScenario,
+    group: str,
+) -> None:
+    """Exercise owner writes or public non-member writes and version history."""
+    client = scenario.client_for("owner")
+    response = client.post(
+        f"{scenario.route}/",
+        json=scenario.create_payload(scenario.ids[group], "created"),
+    )
+    assert response.status_code == HTTPStatus.OK, response.json
+    path = f"{scenario.route}/{response.json['id']}"
+    response = client.put(path, json=scenario.update_for(scenario.ids[group]))
+    assert response.status_code == HTTPStatus.OK, response.json
+    response = client.get(f"{path}/snapshots")
+    assert response.status_code == HTTPStatus.OK, response.json
+    assert len(response.json["data"]) == 2
+    response = client.delete(path)
+    assert response.status_code == HTTPStatus.OK, response.json
+
+
+def run_private_creation_denial_test(
+    scenario: helpers.ResourceAuthorizationScenario,
+) -> None:
+    """An unrelated user cannot create resources in a private group."""
+    response = scenario.client_for("outsider").post(
+        f"{scenario.route}/",
+        json=scenario.create_payload(scenario.ids["private"], "denied"),
+    )
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.json
+
+
+def run_reader_write_denial_tests(
+    scenario: helpers.ResourceAuthorizationScenario,
+) -> None:
+    """Readers can read, but failed writes leave state and later requests intact."""
+    client = scenario.client_for("reader")
+    path = f"{scenario.route}/{scenario.ids['hidden']}"
+    before = client.get(path)
+    assert before.status_code == HTTPStatus.OK, before.json
+    response = client.put(path, json=scenario.update_for(scenario.ids["private"]))
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.json
+    response = client.delete(path)
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.json
+    after = client.get(path)
+    assert after.status_code == HTTPStatus.OK, after.json
+    assert after.json == before.json
+
+
+def run_request_actor_isolation_tests(
+    scenario: helpers.ResourceAuthorizationScenario,
+) -> None:
+    """No actor or identity-map access survives into another user's request."""
+    path = f"{scenario.route}/{scenario.ids['hidden']}"
+    assert scenario.client_for("owner").get(path).status_code == HTTPStatus.OK
+    assert scenario.client_for("outsider").get(path).status_code == HTTPStatus.NOT_FOUND
+    assert scenario.app.test_client().get(path).status_code == HTTPStatus.UNAUTHORIZED
+
+
+def run_private_group_draft_authorization_tests(
+    scenario: helpers.ResourceAuthorizationScenario,
+) -> None:
+    """Complement existing draft-owner routines with private-group boundaries."""
+    owner = scenario.client_for("owner")
+    path = f"{scenario.route}/drafts"
+    payload = scenario.create_payload(scenario.ids["private"], "draft")
+    response = owner.post(f"{path}/", json=deepcopy(payload))
+    assert response.status_code == HTTPStatus.OK, response.json
+    draft_path = f"{path}/{response.json['id']}"
+    assert owner.get(f"{path}/").status_code == HTTPStatus.OK
+    outsider = scenario.client_for("outsider")
+    assert outsider.get(draft_path).status_code == HTTPStatus.NOT_FOUND
+    response = outsider.get(f"{path}/")
+    assert response.status_code == HTTPStatus.OK, response.json
+    assert response.json["data"] == []
+    assert (
+        outsider.post(f"{path}/", json=deepcopy(payload)).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    reader = scenario.client_for("reader")
+    assert (
+        reader.post(f"{path}/", json=deepcopy(payload)).status_code
+        == HTTPStatus.FORBIDDEN
+    )
+    assert owner.delete(draft_path).status_code == HTTPStatus.OK
+
+
+def run_tag_relationship_authorization_tests(
+    scenario: helpers.ResourceAuthorizationScenario,
+) -> None:
+    """Protect resource mutations and require visibility of selected tags."""
+    path = f"{scenario.route}/{scenario.ids['hidden']}/tags"
+    owner = scenario.client_for("owner")
+    response = owner.post(path, json={"ids": [scenario.ids["private_tag"]]})
+    assert response.status_code == HTTPStatus.OK, response.json
+    assert scenario.client_for("outsider").get(path).status_code == HTTPStatus.NOT_FOUND
+    assert (
+        scenario.client_for("reader").delete(path).status_code == HTTPStatus.FORBIDDEN
+    )
+    assert (
+        owner.post(path, json={"ids": [scenario.ids["public_tag"]]}).status_code
+        == HTTPStatus.OK
+    )
+    public_path = f"{scenario.route}/{scenario.ids['visible']}/tags"
+    assert (
+        scenario.client_for("outsider").post(
+            public_path, json={"ids": [scenario.ids["private_tag"]]}
+        ).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    assert owner.delete(path).status_code == HTTPStatus.OK
 
 
 def run_draft_authorization_tests(
@@ -414,6 +556,7 @@ def run_resource_tag_tests(
     response = client.get(*resource_ids)
     asserts.assert_tags_response_contents_matches_expectations(response.json(), [])
 
+
 def run_show_deleted_tests(
     client: CollectionClient[DioptraResponseProtocol],
     *,
@@ -426,12 +569,16 @@ def run_show_deleted_tests(
     # Verify deleted resources are hidden
     response_no_show_deleted = client.get()
     assert response_no_show_deleted.status_code == HTTPStatus.OK
-    ids_no_show_deleted = {item["id"] for item in response_no_show_deleted.json()["data"]}
+    ids_no_show_deleted = {
+        item["id"] for item in response_no_show_deleted.json()["data"]
+    }
     assert ids_no_show_deleted == expected_ids_without_show_deleted
 
     # Verify that passing show_deleted == True includes the deleted resource
     response_with_show_deleted = client.get(show_deleted=True)
     assert response_with_show_deleted.status_code == HTTPStatus.OK
-    ids_with_show_deleted = {item["id"] for item in response_with_show_deleted.json()["data"]}
+    ids_with_show_deleted = {
+        item["id"] for item in response_with_show_deleted.json()["data"]
+    }
 
     assert ids_with_show_deleted == expected_ids_with_show_deleted

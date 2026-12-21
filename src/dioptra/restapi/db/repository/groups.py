@@ -18,11 +18,21 @@
 The group repository: data operations related to groups
 """
 
+import datetime
 from collections.abc import Sequence
 from typing import Any, Final
 
 import sqlalchemy as sa
 
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    UserTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import (
     Group,
     GroupLock,
@@ -49,6 +59,7 @@ from dioptra.restapi.db.repository.utils import (
     group_exists,
     user_exists,
 )
+from dioptra.restapi.db.repository.visibility import group_visibility
 from dioptra.restapi.errors import (
     EntityDeletedError,
     EntityDoesNotExistError,
@@ -83,6 +94,7 @@ class GroupRepository:
     def __init__(self, session: CompatibleSession[S]):
         self.session = session
 
+    @authorize(Action.CREATE, target=GroupTarget("group"))
     def create(self, group) -> None:
         """
         Create a new group.  The group's creator will be its initial member.
@@ -112,10 +124,10 @@ class GroupRepository:
 
         assert_group_does_not_exist(self.session, group, DeletionPolicy.ANY)
 
-        dupe_group = self.get_by_name_and_user(
-            group.name,
-            group.creator.user_id,
-            DeletionPolicy.ANY,
+        dupe_group = self.session.scalar(
+            sa.select(Group).where(
+                Group.name == group.name, Group.user_id == group.creator.user_id
+            )
         )
         if group.name is not None and dupe_group:
             # Assume this name uniqueness constraint applies with respect to
@@ -151,6 +163,20 @@ class GroupRepository:
 
         self.session.add(group)
 
+    @authorize(Action.MANAGE_GROUP, target=GroupTarget("group"))
+    def update(self, group: Group, name: str) -> Group:
+        """Rename an authorized, active group with a creator-local unique name."""
+        assert_group_exists(self.session, group, DeletionPolicy.NOT_DELETED)
+        duplicate = self.session.scalar(
+            sa.select(Group).where(Group.name == name, Group.user_id == group.user_id)
+        )
+        if duplicate is not None and duplicate.group_id != group.group_id:
+            raise EntityExistsError(EntityType.GROUP, duplicate.group_id, name=name)
+        group.name = name
+        group.last_modified_on = datetime.datetime.now(tz=datetime.timezone.utc)
+        return group
+
+    @authorize(Action.DELETE_GROUP, target=GroupTarget("group"))
     def delete(self, group: Group) -> None:
         """
         Soft-delete a group and its active resources in the current transaction.
@@ -187,6 +213,7 @@ class GroupRepository:
                 )
             )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         group_id: int,
@@ -204,12 +231,14 @@ class GroupRepository:
             The group, or None if one was not found
         """
         stmt = sa.select(Group).where(Group.group_id == group_id)
+        stmt = stmt.where(group_visibility(self.session, Group.group_id))
         stmt = _apply_deletion_policy(stmt, deletion_policy)
 
         group = self.session.scalar(stmt)
 
         return group
 
+    @authorize(Action.READ, target=GroupTarget("group_id"))
     def get_one(
         self,
         group_id: int,
@@ -252,6 +281,7 @@ class GroupRepository:
         assert group is not None
         return group
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_name(
         self,
         name: str,
@@ -268,12 +298,14 @@ class GroupRepository:
             A group, or None if one was not found
         """
         stmt = sa.select(Group).where(Group.name == name)
+        stmt = stmt.where(group_visibility(self.session, Group.group_id))
         stmt = _apply_deletion_policy(stmt, deletion_policy)
 
         group = self.session.scalar(stmt)
 
         return group
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_name_and_user(
         self,
         name: str,
@@ -282,10 +314,12 @@ class GroupRepository:
     ) -> Group | None:
         """Get a group by name scoped to a creator user."""
         stmt = sa.select(Group).where(Group.name == name, Group.user_id == user_id)
+        stmt = stmt.where(group_visibility(self.session, Group.group_id))
         stmt = _apply_deletion_policy(stmt, deletion_policy)
         group = self.session.scalar(stmt)
         return group
 
+    @authorize(Action.READ, target=UserTarget("user_id"))
     def get_all_for_user(
         self,
         user_id: int,
@@ -323,6 +357,7 @@ class GroupRepository:
         stmt = _apply_deletion_policy(stmt, deletion_policy)
         return self.session.scalars(stmt).all()
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         filters: list[dict],
@@ -349,6 +384,7 @@ class GroupRepository:
         sql_filter = construct_sql_query_filters(filters, self.SEARCHABLE_FIELDS)
 
         count_stmt = sa.select(sa.func.count()).select_from(Group)
+        count_stmt = count_stmt.where(group_visibility(self.session, Group.group_id))
         if sql_filter is not None:
             count_stmt = count_stmt.where(sql_filter)
         count_stmt = _apply_deletion_policy(count_stmt, deletion_policy)
@@ -362,6 +398,7 @@ class GroupRepository:
             groups = []
         else:
             page_stmt = sa.select(Group)
+            page_stmt = page_stmt.where(group_visibility(self.session, Group.group_id))
             if sql_filter is not None:
                 page_stmt = page_stmt.where(sql_filter)
             page_stmt = _apply_deletion_policy(page_stmt, deletion_policy)
@@ -375,6 +412,7 @@ class GroupRepository:
 
         return groups, current_count
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def num_groups(
         self, deletion_policy: DeletionPolicy = DeletionPolicy.NOT_DELETED
     ) -> int:
@@ -390,6 +428,7 @@ class GroupRepository:
         """
 
         stmt = sa.select(sa.func.count()).select_from(Group)
+        stmt = stmt.where(group_visibility(self.session, Group.group_id))
         stmt = _apply_deletion_policy(stmt, deletion_policy)
 
         num_groups = self.session.scalar(stmt)
@@ -400,6 +439,7 @@ class GroupRepository:
 
         return num_groups
 
+    @authorize(Action.READ, target=GroupTarget("group"))
     def num_members(self, group: Group | int) -> int:
         """
         Get the number of members in the given group.  This is done in a way
@@ -435,6 +475,7 @@ class GroupRepository:
 
         return num_members
 
+    @authorize(Action.READ, target=GroupTarget("group"))
     def num_managers(self, group: Group | int) -> int:
         """
         Get the number of managers in the given group.  This is done in a way
@@ -470,6 +511,7 @@ class GroupRepository:
 
         return num_managers
 
+    @authorize(Action.READ, target=GroupTarget("group"))
     def assert_group_owner(self, group: Group, user: User) -> None:
         """Ensure the user has owner permission for the group.
 
@@ -490,6 +532,7 @@ class GroupRepository:
         if manager is None or not manager.owner:
             raise UserDoesNotOwnGroupError(user.user_id, group.group_id)
 
+    @authorize(Action.READ, target=UserTarget("user"))
     def assert_user_owns_multiple_groups(self, user: User) -> None:
         """Ensure the user owns more than one non-deleted group."""
 
@@ -507,6 +550,7 @@ class GroupRepository:
         if num_owned_groups <= 1:
             raise UserNeedsAnOwnedGroupError(user.user_id)
 
+    @authorize(Action.MANAGE_MANAGERS, target=GroupTarget("group"))
     def add_manager(
         self, group: Group, user: User, owner: bool = False, admin: bool = False
     ) -> GroupManager:
@@ -549,6 +593,7 @@ class GroupRepository:
 
         return manager
 
+    @authorize(Action.MANAGE_MANAGERS, target=GroupTarget("group"))
     def remove_manager(self, group: Group, user: User) -> None:
         """
         Remove a manager of a group.  This is a no-op if the user is not a
@@ -585,6 +630,7 @@ class GroupRepository:
             if manager:
                 self.session.delete(manager)
 
+    @authorize(Action.MANAGE_GROUP, target=GroupTarget("group"))
     def add_member(
         self,
         group: Group,
@@ -632,6 +678,7 @@ class GroupRepository:
 
         return member
 
+    @authorize(Action.MANAGE_GROUP, target=GroupTarget("group"))
     def remove_member(self, group: Group, user: User) -> None:
         """
         Remove a user from a group.  This is a no-op if the user is not a
@@ -695,6 +742,9 @@ class GroupRepository:
                 member = self.session.get(GroupMember, (user.user_id, group.group_id))
                 if member:
                     self.session.delete(member)
+
+
+validate_authorization_declarations(GroupRepository)
 
 
 def _apply_deletion_policy(

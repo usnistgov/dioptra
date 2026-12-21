@@ -23,11 +23,11 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.schemas import IdStatusResponseSchema
@@ -68,7 +68,7 @@ class UserEndpoint(Resource):
         self._user_current_service = user_current_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=UserGetQueryParameters, api=api)
     @responds(schema=UserPageSchema, api=api)
     def get(self):
@@ -136,7 +136,7 @@ class UserIdEndpoint(Resource):
         self._user_id_service = user_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=UserSchema, api=api)
     def get(self, id: int) -> dict[str, Any]:
         """Gets the User with the provided ID."""
@@ -164,7 +164,7 @@ class UserIdPasswordEndpoint(Resource):
         self._user_id_service = user_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(schema=UserPasswordSchema, api=api)
     @responds(schema=IdStatusResponseSchema, api=api)
     def post(self, id: int):
@@ -198,7 +198,7 @@ class UserCurrentEndpoint(Resource):
         self._user_current_service = user_current_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=UserCurrentSchema, api=api)
     def get(self):
         """Gets the Current User."""
@@ -209,7 +209,7 @@ class UserCurrentEndpoint(Resource):
         groups = self._user_current_service.get_accessible_groups(user)
         return utils.build_current_user(user, groups=groups)
 
-    @login_required
+    @authenticated
     @accepts(schema=UserDeleteSchema, api=api)
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self) -> dict[str, Any]:
@@ -239,7 +239,7 @@ class UserCurrentPasswordEndpoint(Resource):
         self._user_current_service = user_current_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(schema=UserPasswordSchema, api=api)
     @responds(schema=IdStatusResponseSchema, api=api)
     def post(self):

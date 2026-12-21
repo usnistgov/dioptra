@@ -4,13 +4,6 @@
     resourceType="group"
   />
 
-  <q-banner
-    rounded
-    class="bg-orange-2 text-dark q-mt-md"
-  >
-    Warning: All users can read and write resources in every group as permissions are not yet implemented.
-  </q-banner>
-
   <div
     v-if="group"
     class="row q-col-gutter-xl q-mt-lg"

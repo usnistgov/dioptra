@@ -21,10 +21,12 @@ import uuid
 from typing import Any, Final, cast
 
 import structlog
+from flask import current_app, has_request_context
 from flask_login import current_user
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.authorizer import bind_authorizer
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.utils import DeletionPolicy
 from dioptra.restapi.db.unit_of_work import UnitOfWork
@@ -36,9 +38,6 @@ from dioptra.restapi.errors import (
     UserPasswordError,
 )
 from dioptra.restapi.unit_of_work_service import UnitOfWorkService
-from dioptra.restapi.v1.plugin_parameter_types.service import (
-    BuiltinPluginParameterTypeService,
-)
 from dioptra.restapi.v1.shared.password_service import PasswordService
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
 
@@ -54,7 +53,6 @@ class UserService(UnitOfWorkService):
     def __init__(
         self,
         user_password_service: "UserPasswordService",
-        builtin_plugin_parameter_type_service: BuiltinPluginParameterTypeService,
         uow: UnitOfWork,
     ) -> None:
         """Initialize the user service.
@@ -63,14 +61,9 @@ class UserService(UnitOfWorkService):
 
         Args:
             user_password_service: A UserPasswordService object.
-            builtin_plugin_parameter_type_service: A BuiltinPluginParameterTypeService
-                object.
             uow: A UnitOfWork instance
         """
         self._user_password_service = user_password_service
-        self._builtin_plugin_parameter_type_service = (
-            builtin_plugin_parameter_type_service
-        )
         super().__init__(uow)
 
     def create(
@@ -103,20 +96,14 @@ class UserService(UnitOfWorkService):
             )
 
         hashed_password = self._user_password_service.hash(password, log=log)
-        new_user: models.User = models.User(username=username, password=hashed_password)
-
-        default_group = models.Group(name=username, creator=new_user, public=True)
         with self._uow():
-            self._uow.group_repo.create(default_group)
-            self._uow.session.flush()
-            self._builtin_plugin_parameter_type_service.create_all(
-                user=new_user,
-                group=default_group,
-                commit=False,
-                log=log,
-            )
+            new_user = self._uow.registration_repo.register(username, hashed_password)
 
         log.debug("User registration successful", user_id=new_user.user_id)
+
+        # Bind the registered account for repository reads used by the response.
+        if has_request_context() and not current_app.config.get("LOGIN_DISABLED"):
+            bind_authorizer(self._uow.session, new_user.user_id)
 
         return new_user
 
@@ -453,11 +440,10 @@ class UserPasswordService(UnitOfWorkService):
 
         with self._uow():
             timestamp = datetime.datetime.now(tz=datetime.timezone.utc)
-            user.password = self._password_service.hash(password=new_password, log=log)
-            user.alternative_id = uuid.uuid4()
-            user.last_modified_on = timestamp
-            user.password_expire_on = timestamp + datetime.timedelta(
-                days=DAYS_TO_EXPIRE_PASSWORD_DEFAULT
+            self._uow.user_repo.update_password(
+                user,
+                self._password_service.hash(password=new_password, log=log),
+                timestamp + datetime.timedelta(days=DAYS_TO_EXPIRE_PASSWORD_DEFAULT),
             )
 
         return {"status": "Password Change Success", "username": user.username}

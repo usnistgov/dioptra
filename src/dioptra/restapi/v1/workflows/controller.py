@@ -21,11 +21,11 @@ import uuid
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.utils import as_api_parser, as_parameters_schema_list
 from dioptra.restapi.v1.schemas import IdStatusResponseSchema
 
@@ -62,7 +62,7 @@ class SignatureAnalysisEndpoint(Resource):
         self._signature_analysis_service = signature_analysis_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(schema=SignatureAnalysisSchema, api=api)
     @responds(schema=SignatureAnalysisOutputSchema, api=api)
     def post(self):
@@ -94,7 +94,7 @@ class ResourceImport(Resource):
         self._resource_import_service = resource_import_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @api.expect(
         as_api_parser(
             api,
@@ -144,7 +144,7 @@ class DraftCommitEndpoint(Resource):
         self._draft_commit_service = draft_commit_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def post(self, id: int):
         """Commit a draft as a new resource"""

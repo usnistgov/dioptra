@@ -40,8 +40,82 @@ from dioptra.client.client import DioptraClient
 from dioptra.restapi.db import models
 from dioptra.restapi.v1.shared import job_run_store
 
-from ..lib import helpers, mock_mlflow
+from ..lib import helpers, mock_mlflow, routines
 from ..test_utils import assert_retrieving_resource_works, assert_searchable_field_works
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        routines.run_resource_visibility_tests,
+        routines.run_snapshot_visibility_tests,
+        routines.run_private_creation_denial_test,
+        routines.run_request_actor_isolation_tests,
+    ],
+)
+def test_artifact_authorization(artifact_authorization_scenario, check):
+    check(artifact_authorization_scenario)
+
+
+def test_hidden_artifact_download_does_not_access_storage(
+    artifact_authorization_scenario, monkeypatch
+):
+    scenario = artifact_authorization_scenario
+
+    def unexpected_download(*args, **kwargs):
+        pytest.fail("Hidden artifact reached external storage")
+
+    monkeypatch.setattr(
+        job_run_store.MlFlowJobRunStore, "download_artifacts", unexpected_download
+    )
+    response = scenario.client_for("outsider").get(
+        f"{scenario.route}/{scenario.ids['hidden']}/contents"
+    )
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.json
+
+
+def test_artifact_reader_cannot_update(artifact_authorization_scenario):
+    scenario = artifact_authorization_scenario
+    path = f"{scenario.route}/{scenario.ids['hidden']}"
+    response = scenario.client_for("reader").put(path, json=scenario.update_payload)
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.json
+    response = scenario.client_for("owner").put(path, json=scenario.update_payload)
+    assert response.status_code == HTTPStatus.OK, response.json
+
+
+def test_artifact_registration_authorizes_before_storage(
+    job_authorization_scenario, monkeypatch
+):
+    scenario = job_authorization_scenario
+    calls = []
+
+    def find(store, run_id, artifact_path):
+        calls.append(run_id)
+        return job_run_store.UploadedArtifact(
+            relative_path=artifact_path,
+            file_size=4,
+            is_dir=False,
+            storage_prefix=f"0/{run_id}/artifacts",
+        )
+
+    monkeypatch.setattr(job_run_store.MlFlowJobRunStore, "find_artifact", find)
+    payload = {
+        "group": scenario.ids["private"],
+        "job": scenario.ids["hidden"],
+        "artifactPath": "result.txt",
+        "description": "result",
+    }
+    for actor, status in (
+        ("outsider", HTTPStatus.NOT_FOUND),
+        ("reader", HTTPStatus.FORBIDDEN),
+    ):
+        response = scenario.client_for(actor).post("/api/v1/artifacts/", json=payload)
+        assert response.status_code == status, response.json
+    assert calls == []
+    response = scenario.client_for("owner").post("/api/v1/artifacts/", json=payload)
+    assert response.status_code == HTTPStatus.OK, response.json
+    assert len(calls) == 1
+
 
 # -- Assertions ------------------------------------------------------------------------
 

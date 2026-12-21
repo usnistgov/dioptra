@@ -29,12 +29,74 @@ from structlog.testing import capture_logs
 
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
-from dioptra.restapi.db import models
+from dioptra.restapi.db import db, models
 from dioptra.restapi.db.repository.drafts import DraftsRepository
 
 from ..lib import helpers, routines
 from ..lib.asserts import assert_retrieving_deleted_resource_snapshots_works
 from ..test_utils import assert_retrieving_resource_works
+
+# -- Authorization ---------------------------------------------------------------------
+
+
+def test_queue_private_visibility(queue_authorization_scenario):
+    routines.run_resource_visibility_tests(queue_authorization_scenario)
+
+
+def test_queue_snapshot_visibility(queue_authorization_scenario):
+    routines.run_snapshot_visibility_tests(queue_authorization_scenario)
+
+
+@pytest.mark.parametrize("group", ["private", "public"])
+def test_queue_authorized_crud(queue_authorization_scenario, group):
+    routines.run_resource_authorized_crud_tests(queue_authorization_scenario, group)
+
+
+def test_queue_private_creation_denied(queue_authorization_scenario):
+    routines.run_private_creation_denial_test(queue_authorization_scenario)
+
+
+def test_queue_reader_writes_denied(queue_authorization_scenario):
+    routines.run_reader_write_denial_tests(queue_authorization_scenario)
+
+
+def test_queue_request_actor_isolation(queue_authorization_scenario):
+    routines.run_request_actor_isolation_tests(queue_authorization_scenario)
+
+
+def test_queue_private_group_draft_authorization(queue_authorization_scenario):
+    routines.run_private_group_draft_authorization_tests(queue_authorization_scenario)
+
+
+def test_queue_tag_relationship_authorization(queue_authorization_scenario):
+    routines.run_tag_relationship_authorization_tests(queue_authorization_scenario)
+
+
+def test_queue_delete_requires_authority_on_every_parent(queue_authorization_scenario):
+    scenario = queue_authorization_scenario
+    ids = scenario.ids
+    with scenario.app.app_context():
+        parent = models.Resource(
+            "entry_point", db.session.get(models.Group, ids["private"])
+        )
+        parent.children.append(db.session.get(models.Resource, ids["visible"]))
+        db.session.add(parent)
+        db.session.commit()
+        parent_id = parent.resource_id
+    # Owns the public queue but cannot mutate its private parent.
+    path = f"{scenario.route}/{ids['visible']}"
+    response = scenario.client_for("outsider").delete(path)
+    assert response.status_code == HTTPStatus.NOT_FOUND, response.json
+    with scenario.app.app_context():
+        assert not db.session.get(models.Resource, ids["visible"]).is_deleted
+        assert len(db.session.get(models.Resource, parent_id).children) == 1
+    # Can mutate both endpoints: private parent as owner, public queue as user.
+    response = scenario.client_for("owner").delete(path)
+    assert response.status_code == HTTPStatus.OK, response.json
+    with scenario.app.app_context():
+        assert db.session.get(models.Resource, ids["visible"]).is_deleted
+        assert db.session.get(models.Resource, parent_id).children == []
+
 
 # -- Assertions ------------------------------------------------------------------------
 
@@ -740,7 +802,6 @@ def database_counts(db_session):
 def test_draft_commit_error(
     client, db_session, account, fake_data, flask_app, monkeypatch, caplog, repo_method, event
 ):
-    monkeypatch.setitem(flask_app.config, "LOGIN_DISABLED", False)
     monkeypatch.setitem(flask_app.config, "PROPAGATE_EXCEPTIONS", False)
     snapshot = fake_data.queue(account.user, account.group)
     db_session.add(snapshot)

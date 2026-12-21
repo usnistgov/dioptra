@@ -21,11 +21,11 @@ import uuid
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import ClassAssistedBuilder, inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.schemas import IdListSchema, IdStatusResponseSchema
 from dioptra.restapi.v1.tags.schema import TagRefSchema
@@ -65,7 +65,7 @@ def generate_resource_tags_endpoint(
             self._tag_service = tag_service.build(resource_type=resource_name)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=TagRefSchema(many=True), api=api)
         def get(self, id: int):
             """Gets the list of Tags for the resource."""
@@ -75,7 +75,7 @@ def generate_resource_tags_endpoint(
             tags = self._tag_service.get(id, log=log)
             return utils.build_tag_ref_list(tags)
 
-        @login_required
+        @authenticated
         @accepts(schema=IdListSchema, api=api)
         @responds(schema=TagRefSchema(many=True), api=api)
         def post(self, id: int):
@@ -89,7 +89,7 @@ def generate_resource_tags_endpoint(
             )
             return utils.build_tag_ref_list(tags)
 
-        @login_required
+        @authenticated
         @accepts(schema=IdListSchema, api=api)
         @responds(schema=TagRefSchema(many=True), api=api)
         def put(self, id: int):
@@ -103,7 +103,7 @@ def generate_resource_tags_endpoint(
             )
             return utils.build_tag_ref_list(tags)
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, id: int):
             """Removes all Tags from the resource."""
@@ -144,7 +144,7 @@ def generate_resource_tags_id_endpoint(
             self._tag_id_service = tag_id_service.build(resource_type=resource_name)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, id: int, tagId: int):
             """Removes a Tag from the resource."""
@@ -192,7 +192,7 @@ def generate_nested_resource_tags_endpoint(
             self._tag_service = tag_service.build(resource_type=resource_name)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=TagRefSchema(many=True), api=api)
         def get(self, id: int, **kwargs):
             """Gets the list of Tags for the resource."""
@@ -212,7 +212,7 @@ def generate_nested_resource_tags_endpoint(
             tags = self._tag_service.get(kwargs[resource_id], log=log)
             return utils.build_tag_ref_list(tags)
 
-        @login_required
+        @authenticated
         @accepts(schema=IdListSchema, api=api)
         @responds(schema=TagRefSchema(many=True), api=api)
         def post(self, id: int, **kwargs):
@@ -239,7 +239,7 @@ def generate_nested_resource_tags_endpoint(
             )
             return utils.build_tag_ref_list(tags)
 
-        @login_required
+        @authenticated
         @accepts(schema=IdListSchema, api=api)
         @responds(schema=TagRefSchema(many=True), api=api)
         def put(self, id: int, **kwargs):
@@ -266,7 +266,7 @@ def generate_nested_resource_tags_endpoint(
             )
             return utils.build_tag_ref_list(tags)
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, id: int, **kwargs):
             """Removes all Tags from the resource."""
@@ -327,7 +327,7 @@ def generate_nested_resource_tags_id_endpoint(
             self._tag_id_service = tag_id_service.build(resource_type=resource_name)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, id: int, tagId: int, **kwargs):
             """Removes a Tag from the resource."""

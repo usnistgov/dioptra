@@ -28,11 +28,14 @@ from typing import Any
 import pytest
 from flask.testing import FlaskClient
 from freezegun import freeze_time
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DBSession
 
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
+from dioptra.restapi.db import models
 from dioptra.restapi.db.models import User
+from dioptra.restapi.db.repository.types import TypeRepository
 from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.routes import (
     V1_AUTH_ROUTE,
@@ -43,6 +46,55 @@ from dioptra.restapi.routes import (
 
 from ..lib import actions, helpers
 from ..test_utils import assert_retrieving_resource_works
+
+
+def test_registration_builtin_failure_rolls_back_account(
+    anonymous_client, monkeypatch, db_session
+):
+    create_all = TypeRepository.create_builtins
+    account_models = (
+        models.User,
+        models.Group,
+        models.GroupMember,
+        models.GroupManager,
+        models.Resource,
+        models.ResourceSnapshot,
+        models.PluginTaskParameterType,
+        models.ResourceLock,
+    )
+    before = {
+        model: db_session.scalar(select(func.count()).select_from(model))
+        for model in account_models
+    }
+
+    def fail_after_builtins(self, *args, **kwargs):
+        create_all(self, *args, **kwargs)
+        self.session.flush()
+        raise RuntimeError("builtins failed")
+
+    monkeypatch.setattr(TypeRepository, "create_builtins", fail_after_builtins)
+    with pytest.raises(RuntimeError, match="builtins failed"):
+        anonymous_client.post(
+            "/api/v1/users/",
+            json={
+                "username": "failed_bootstrap",
+                "password": "password",
+                "confirmPassword": "password",
+            },
+        )
+    assert (
+        db_session.scalar(select(User).where(User.username == "failed_bootstrap"))
+        is None
+    )
+    assert (
+        db_session.scalar(
+            select(models.Group).where(models.Group.name == "failed_bootstrap")
+        )
+        is None
+    )
+    for model, count in before.items():
+        assert db_session.scalar(select(func.count()).select_from(model)) == count
+
 
 # -- Assertions ----------------------------------------------------------------
 
@@ -353,6 +405,7 @@ def assert_new_password_cannot_be_existing(
 def test_create_user(
     client: FlaskClient,
     dioptra_client: DioptraClient[DioptraResponseProtocol],
+    db_session: DBSession,
 ) -> None:
     """Test that we can create a user and its response is expected.
 
@@ -371,6 +424,7 @@ def test_create_user(
 
     # Posting a user returns CurrentUserSchema.
     user_response = dioptra_client.users.create(username, password).json()
+    assert "id" in user_response, user_response
     assert_user_response_contents_matches_expectations(
         response=user_response,
         expected_contents={
@@ -383,6 +437,16 @@ def test_create_user(
     assert personal_group["name"] == username
     assert personal_group["user"]["id"] == user_response["id"]
     assert personal_group["user"]["username"] == username
+    assert client.get("/api/v1/users/current").status_code == HTTPStatus.UNAUTHORIZED
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(models.PluginTaskParameterType)
+            .join(models.Resource)
+            .where(models.Resource.group_id == personal_group["id"])
+        )
+        > 0
+    )
 
     dioptra_client.auth.login(username, password)
     assert_retrieving_current_user_works(dioptra_client, expected=user_response)
@@ -476,10 +540,11 @@ def test_user_get_all(
 
 @freeze_time("Apr 1st, 2025 6:00am", auto_tick_seconds=1)
 def test_current_user_includes_other_users_public_groups(
-    client: FlaskClient,
+    authenticated_client: FlaskClient,
     auth_account: dict[str, Any],
     registered_users: dict[str, Any],
 ) -> None:
+    client = authenticated_client
     user2 = registered_users["user2"]
     login_response = actions.login(client, user2["username"], user2["password"])
     assert login_response.status_code == HTTPStatus.OK
@@ -614,6 +679,7 @@ def test_login_failures_have_identical_responses(
     client: FlaskClient,
     db_session: DBSession,
     registered_users: dict[str, Any],
+    actor_session,
 ) -> None:
     """Invalid credentials must not disclose account existence or password expiry."""
     now = datetime.datetime.now(tz=datetime.timezone.utc)
@@ -623,9 +689,11 @@ def test_login_failures_have_identical_responses(
         user.password_expire_on = now + datetime.timedelta(
             days=-1 if name == "user2" else 1
         )
-        if name == "user3":
-            UnitOfWork().user_repo.delete(user)
     db_session.commit()
+    with actor_session(registered_users["user3"]["id"]) as session:
+        user = session.get(User, registered_users["user3"]["id"])
+        UnitOfWork().user_repo.delete(user)
+        session.commit()
 
     active_user = registered_users["user1"]
     expired_user = registered_users["user2"]
@@ -665,7 +733,8 @@ def test_delete_current_user(
     """
     username = auth_account["username"]
     password = auth_account["password"]
-    dioptra_client.users.delete_current_user(password)
+    response = dioptra_client.users.delete_current_user(password)
+    assert response.status_code == HTTPStatus.OK, response.json()
     assert_user_does_not_exist(dioptra_client, username=username, password=password)
 
 
@@ -703,7 +772,15 @@ def test_change_user_password(
     username = registered_users["user2"]["username"]
     old_password = registered_users["user2"]["password"]
     new_password = "new_password"
-    dioptra_client.users.change_password_by_id(user_id, old_password, new_password)
+    denied = dioptra_client.users.change_password_by_id(
+        user_id, old_password, new_password
+    )
+    assert denied.status_code == HTTPStatus.FORBIDDEN, denied.json()
+    assert_login_works(dioptra_client, username=username, password=old_password)
+    changed = dioptra_client.users.change_password_by_id(
+        user_id, old_password, new_password
+    )
+    assert changed.status_code == HTTPStatus.OK, changed.json()
     assert_login_works(dioptra_client, username=username, password=new_password)
 
 

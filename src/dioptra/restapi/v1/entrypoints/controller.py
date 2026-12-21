@@ -22,11 +22,11 @@ from typing import cast
 import structlog
 from flask import request, send_file
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.entrypoints import EntrypointRepository
 from dioptra.restapi.routes import V1_ENTRYPOINTS_ROUTE
@@ -105,7 +105,7 @@ class EntrypointEndpoint(Resource):
         self._entrypoint_service = entrypoint_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=EntrypointGetQueryParameters, api=api)
     @responds(schema=EntrypointPageSchema, api=api)
     def get(self):
@@ -148,7 +148,7 @@ class EntrypointEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ValidateOnlySchema, schema=EntrypointSchema, api=api)
     @responds(schema=EntrypointSchema, api=api)
     def post(self):
@@ -209,7 +209,7 @@ class EntrypointIdEndpoint(Resource):
         self._entrypoint_id_service = entrypoint_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=EntrypointSchema, api=api)
     def get(self, id: int):
         """Gets an Entrypoint resource by its unique ID."""
@@ -222,7 +222,7 @@ class EntrypointIdEndpoint(Resource):
         entrypoint = self._entrypoint_id_service.get(id, log=log)
         return utils.build_entrypoint(entrypoint)
 
-    @login_required
+    @authenticated
     @accepts(
         query_params_schema=ValidateOnlySchema,
         schema=EntrypointUpdateSchema,
@@ -270,7 +270,7 @@ class EntrypointIdEndpoint(Resource):
             entrypoint = self._entrypoint_id_service.modify(id, **arguments)
             return utils.build_entrypoint(entrypoint)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes an Entrypoint resource by its unique ID."""
@@ -290,7 +290,7 @@ class EntrypointLintEndpoint(Resource):
         self._service = entrypoint_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(schema=EntrypointSchema, api=api)
     @responds(schema=EntrypointLintResponseSchema, api=api)
     def post(self):
@@ -305,7 +305,7 @@ class EntrypointIdLintEndpoint(Resource):
         self._service = entrypoint_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(schema=EntrypointMutableFieldsSchema, api=api)
     @responds(schema=EntrypointLintResponseSchema, api=api)
     def post(self, id: int):
@@ -333,7 +333,7 @@ class EntrypointIdPluginsEndpoint(Resource):
         self._entrypoint_id_plugins_service = entrypoint_id_plugins_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=EntrypointPluginSchema(many=True), api=api)
     def get(self, id: int):
         """Retrieves the plugin snapshots for an entrypoint resource."""
@@ -343,7 +343,7 @@ class EntrypointIdPluginsEndpoint(Resource):
         plugins = self._entrypoint_id_plugins_service.get(id, log=log)
         return [utils.build_entrypoint_plugin(plugin) for plugin in plugins]
 
-    @login_required
+    @authenticated
     @accepts(schema=EntrypointPluginMutableFieldsSchema, api=api)
     @responds(schema=EntrypointPluginSchema(many=True), api=api)
     def post(self, id: int):
@@ -379,7 +379,7 @@ class EntryPointSnapshotConfigEndpoint(Resource):
         self._entrypoint_config_service = entrypoint_config_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=EntrypointConfigRequestSchema, api=api)
     @responds(schema=EntrypointConfigResponseSchema, api=api)
     def get(self, id: int, snapshotId: int):
@@ -430,7 +430,7 @@ class EntryPointSnapshotPluginBundleEndpoint(Resource):
         self._entrypoint_snapshot_id_service = entrypoint_snapshot_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=FileDownloadParametersSchema, api=api)
     def get(self, id: int, snapshotId: int):
         """Returns a file bundle containing all of the PluginFile resources for an
@@ -482,7 +482,7 @@ class EntrypointIdPluginsIdEndpoint(Resource):
         self._entrypoint_id_plugins_id_service = entrypoint_id_plugins_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=EntrypointPluginSchema, api=api)
     def get(self, id: int, pluginId: int):
         """Retrieves a plugin snapshot for an entrypoint resource."""
@@ -492,7 +492,7 @@ class EntrypointIdPluginsIdEndpoint(Resource):
         plugin = self._entrypoint_id_plugins_id_service.get(id, pluginId, log=log)
         return utils.build_entrypoint_plugin(plugin)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int, pluginId: int):
         """Removes a plugin from an entrypoint by ID."""
@@ -526,7 +526,7 @@ class EntryPointSnapshotArtifactBundleEndpoint(Resource):
         self._entrypoint_snapshot_id_service = entrypoint_snapshot_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=FileDownloadParametersSchema, api=api)
     def get(self, id: int, snapshotId: int):
         """Returns a file bundle containing all of the ArtifactPlugin PluginFile
@@ -580,7 +580,7 @@ class EntrypointIdArtifactPluginsEndpoint(Resource):
         )
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=EntrypointPluginSchema(many=True), api=api)
     def get(self, id: int):
         """Retrieves the artifact plugin snapshots for an entrypoint resource."""
@@ -593,7 +593,7 @@ class EntrypointIdArtifactPluginsEndpoint(Resource):
             for artifact_plugin in artifact_plugins
         ]
 
-    @login_required
+    @authenticated
     @accepts(schema=EntrypointArtifactPluginMutableFieldsSchema, api=api)
     @responds(schema=EntrypointPluginSchema(many=True), api=api)
     def post(self, id: int):
@@ -635,7 +635,7 @@ class EntrypointIdArtifactPluginIdEndpoint(Resource):
         )
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=EntrypointPluginSchema, api=api)
     def get(self, id: int, artifactPluginId: int):
         """Retrieves a artifact plugin snapshot for an entrypoint resource."""
@@ -647,7 +647,7 @@ class EntrypointIdArtifactPluginIdEndpoint(Resource):
         )
         return utils.build_entrypoint_plugin(artifact_plugin)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int, artifactPluginId: int):
         """Removes a artifact plugin from an entrypoint by ID."""
@@ -683,7 +683,7 @@ class EntrypointSnapshotIdArtifactPluginsEndpoint(Resource):
         self._entrypoint_snapshot_service = entrypoint_snapshot_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=EntrypointPluginSchema(many=True), api=api)
     def get(self, id: int, snapshotId: int):
         """Retrieves the artifact plugin snapshots for an entrypoint resource."""
@@ -715,7 +715,7 @@ class EntrypointIdQueuesEndpoint(Resource):
         self._entrypoint_id_queues_service = entrypoint_id_queues_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=QueueRefSchema(many=True), api=api)
     def get(self, id: int):
         """Gets the list of Queues for the resource."""
@@ -725,7 +725,7 @@ class EntrypointIdQueuesEndpoint(Resource):
         queues = self._entrypoint_id_queues_service.get(id, log=log)
         return [utils.build_queue_ref(queue) for queue in queues]
 
-    @login_required
+    @authenticated
     @accepts(schema=IdListSchema, api=api)
     @responds(schema=QueueRefSchema(many=True), api=api)
     def post(self, id: int):
@@ -742,7 +742,7 @@ class EntrypointIdQueuesEndpoint(Resource):
         )
         return [utils.build_queue_ref(queue) for queue in queues]
 
-    @login_required
+    @authenticated
     @accepts(schema=IdListSchema, api=api)
     @responds(schema=QueueRefSchema(many=True), api=api)
     def put(self, id: int):
@@ -756,7 +756,7 @@ class EntrypointIdQueuesEndpoint(Resource):
         )
         return [utils.build_queue_ref(queue) for queue in queues]
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Removes all Queues from the resource."""
@@ -780,7 +780,7 @@ class EntrypointIdQueuesId(Resource):
         self._entrypoint_id_queues_id_service = entrypoint_id_queues_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int, queueId):
         """Removes a Queue from the Entrypoint resource."""
@@ -811,7 +811,7 @@ class DynamicGlobalParametersEntrypoint(Resource):
         self._dynamic_global_parameters_service = dynamic_global_parameters_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=SwapChoiceRequestSchema, api=api)
     @responds(schema=DynamicGlobalParametersResponseSchema, api=api)
     def get(self, id: int, snapshotId: int):
@@ -850,7 +850,7 @@ class SwapsEndpoint(Resource):
         self._swaps_service = swaps_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=SwapInfoSchema(many=True), api=api)
     def get(self, id: int, snapshotId: int):
         """Retrieve available swaps for a given entrypoint snapshot."""

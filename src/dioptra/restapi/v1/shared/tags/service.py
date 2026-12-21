@@ -16,17 +16,14 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform tag endpoint operations."""
 
-from typing import Any, cast
+from typing import Any
 
 import structlog
-from injector import ClassAssistedBuilder, inject
-from sqlalchemy import select
+from injector import inject
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import db, models
-from dioptra.restapi.errors import EntityDoesNotExistError
-from dioptra.restapi.v1.entity_types import EntityType
-from dioptra.restapi.v1.tags.service import TagIdService
+from dioptra.restapi.db import models
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -38,21 +35,18 @@ class ResourceTagsService(object):
     def __init__(
         self,
         resource_type: str,
-        resource_id_service: ClassAssistedBuilder["ResourceIdService"],
-        tag_id_service: TagIdService,
+        unit_of_work: UnitOfWork,
     ) -> None:
         """Initialize the resource tags service.
 
         All arguments are provided via dependency injection.
 
         Args:
-            resource_id_service: A ResourceIdService object.
-            tag_id_service: A TagIdService object.
+            resource_type: The resource table name.
+            unit_of_work: The transaction and repository context.
         """
-        self._resource_id_service = resource_id_service.build(
-            resource_type=resource_type
-        )
-        self._tag_id_service = tag_id_service
+        self._uow = unit_of_work
+        self._resource_type = resource_type
 
     def get(
         self,
@@ -74,9 +68,7 @@ class ResourceTagsService(object):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug("Get tags by resource id", resource_id=resource_id)
 
-        resource = self._resource_id_service.get(resource_id, log=log)
-
-        return list(resource.tags)
+        return self._uow.tag_repo.get_resource_tags(resource_id, self._resource_type)
 
     def append(
         self,
@@ -105,25 +97,14 @@ class ResourceTagsService(object):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        resource = self._resource_id_service.get(resource_id, log=log)
-
-        tag_ids = list(set(tag_ids))
-        existing_tag_ids = {tag.tag_id for tag in resource.tags}
-        tags = [
-            self._tag_id_service.get(
-                tag_id, error_if_not_found=error_if_not_found, log=log
+        with self._uow(commit=commit):
+            tags = self._uow.tag_repo.set_resource_tags(
+                resource_id, self._resource_type, tag_ids, append=True
             )
-            for tag_id in tag_ids
-            if tag_id not in existing_tag_ids
-        ]
-
-        resource.tags.extend(cast(list[models.Tag], tags))
-
         if commit:
-            db.session.commit()
             log.debug("Tags appended successfully", tag_ids=tag_ids)
 
-        return resource.tags
+        return tags
 
     def modify(
         self,
@@ -152,22 +133,14 @@ class ResourceTagsService(object):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        resource = self._resource_id_service.get(resource_id, log=log)
-
-        tags = [
-            self._tag_id_service.get(
-                tag_id, error_if_not_found=error_if_not_found, log=log
+        with self._uow(commit=commit):
+            tags = self._uow.tag_repo.set_resource_tags(
+                resource_id, self._resource_type, tag_ids
             )
-            for tag_id in tag_ids
-        ]
-
-        resource.tags = cast(list[models.Tag], tags)
-
         if commit:
-            db.session.commit()
             log.debug("Tags updated successfully", tag_ids=tag_ids)
 
-        return resource.tags
+        return tags
 
     def delete(self, resource_id: int, **kwargs) -> dict[str, Any]:
         """Remove tags from a resource.
@@ -180,11 +153,10 @@ class ResourceTagsService(object):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        resource = self._resource_id_service.get(resource_id, log=log)
-        tag_ids = [tag.tag_id for tag in resource.tags]
-        resource.tags = []
-
-        db.session.commit()
+        with self._uow():
+            tag_ids = self._uow.tag_repo.remove_resource_tags(
+                resource_id, self._resource_type
+            )
         log.debug("Tags removed", resource_id=resource_id, tag_ids=tag_ids)
 
         return {"status": "Success", "id": tag_ids}
@@ -197,21 +169,18 @@ class ResourceTagsIdService(object):
     def __init__(
         self,
         resource_type: str,
-        resource_id_service: ClassAssistedBuilder["ResourceIdService"],
-        tag_id_service: TagIdService,
+        unit_of_work: UnitOfWork,
     ) -> None:
         """Initialize the resource tags service.
 
         All arguments are provided via dependency injection.
 
         Args:
-            resource_id_service: A ResourceIdService object.
-            tag_id_service: A TagIdService object.
+            resource_type: The resource table name.
+            unit_of_work: The transaction and repository context.
         """
-        self._resource_id_service = resource_id_service.build(
-            resource_type=resource_type
-        )
-        self._tag_id_service = tag_id_service
+        self._uow = unit_of_work
+        self._resource_type = resource_type
 
     def delete(self, resource_id: int, tag_id, **kwargs) -> dict[str, Any]:
         """Remove a tag from a resource.
@@ -224,22 +193,10 @@ class ResourceTagsIdService(object):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        resource = self._resource_id_service.get(
-            resource_id, error_if_not_found=True, log=log
-        )
-
-        current_tags = resource.tags
-        tag_exists = tag_id in {tag.tag_id for tag in current_tags}
-        if not tag_exists:
-            raise EntityDoesNotExistError(
-                EntityType.TAG,
-                resource_id=resource_id,
-                tag_id=tag_id,
+        with self._uow():
+            self._uow.tag_repo.remove_resource_tags(
+                resource_id, self._resource_type, tag_id
             )
-
-        resource.tags = [tag for tag in current_tags if tag.tag_id != tag_id]
-
-        db.session.commit()
         log.debug("Tag removed", resource_id=resource_id, tag_id=tag_id)
 
         return {"status": "Success", "id": [tag_id]}
@@ -249,22 +206,12 @@ class ResourceIdService(object):
     """The service methods for accessing a specific resource."""
 
     @inject
-    def __init__(self, resource_type: str):
+    def __init__(self, resource_type: str, unit_of_work: UnitOfWork):
         self._resource_type = resource_type
+        self._uow = unit_of_work
 
     def get(self, resource_id: int, **kwargs) -> models.Resource:
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug(f"Retrieving {self._resource_type} resource", resource_id=resource_id)
 
-        stmt = select(models.Resource).filter_by(
-            resource_id=resource_id, resource_type=self._resource_type, is_deleted=False
-        )
-        resource: models.Resource | None = db.session.scalar(stmt)
-
-        if resource is None:
-            raise EntityDoesNotExistError(
-                EntityType.get_from_db_table_name(self._resource_type),
-                resource_id=resource_id,
-            )
-
-        return resource
+        return self._uow.tag_repo.get_resource(resource_id, self._resource_type)

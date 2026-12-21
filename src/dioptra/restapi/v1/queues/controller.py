@@ -23,11 +23,11 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.queues import QueueRepository
 from dioptra.restapi.routes import V1_QUEUES_ROUTE
@@ -75,7 +75,7 @@ class QueueEndpoint(Resource):
         self._queue_service = queue_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=QueueGetQueryParameters, api=api)
     @responds(schema=QueuePageSchema, api=api)
     def get(self):
@@ -118,7 +118,7 @@ class QueueEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=QueueSchema, api=api)
     @responds(schema=QueueSchema, api=api)
     def post(self):
@@ -152,7 +152,7 @@ class QueueIdEndpoint(Resource):
         self._queue_id_service = queue_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=QueueSchema, api=api)
     def get(self, id: int):
         """Gets a Queue resource."""
@@ -165,7 +165,7 @@ class QueueIdEndpoint(Resource):
         )
         return utils.build_queue(queue)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes a Queue resource."""
@@ -174,7 +174,7 @@ class QueueIdEndpoint(Resource):
         )
         return self._queue_id_service.delete(queue_id=id, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=QueueMutableFieldsSchema, api=api)
     @responds(schema=QueueSchema, api=api)
     def put(self, id: int):

@@ -210,6 +210,8 @@ def _create_job(
 ) -> utils.JobDict:
     status = "queued"
 
+    uow.job_repo.prepare_submission(experiment_id, entrypoint_id, queue_id)
+
     experiment = uow.experiment_repo.get_one(experiment_id, DeletionPolicy.NOT_DELETED)
     queue = uow.queue_repo.get_one(queue_id, DeletionPolicy.NOT_DELETED)
 
@@ -313,7 +315,7 @@ def _create_job(
     with job_run_transaction(job_run_store, uow, log) as run_id:
         uow.flush()
         job_id = new_job.resource_id
-        uow.job_repo.add_mlflow_run(job_id, run_id)
+        uow.job_repo.bind_run(job_id, run_id)
 
     _enqueue_committed_job(
         uow, job_queue, new_job, job_id, experiment_id, queue_name, timeout, log
@@ -784,12 +786,6 @@ class JobIdMetricsService(UnitOfWorkService):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug("Update job metrics by id", job_id=job_id)
 
-        job = self._uow.job_repo.get_one(job_id, DeletionPolicy.NOT_DELETED)
-
-        metric = self._uow.job_repo.get_metric_step(
-            job_id, metric_name=metric_name, metric_step=metric_step
-        )
-
         value, special_value = _prepare_metric_value(metric_value)
         timestamp = (
             metric_timestamp
@@ -798,21 +794,9 @@ class JobIdMetricsService(UnitOfWorkService):
         )
 
         with self._uow():
-            if metric is None:
-                new_metric = models.JobMetric(
-                    name=metric_name,
-                    value=value,
-                    special_value=special_value,
-                    step=metric_step,
-                    timestamp=timestamp,
-                    job_resource=job.resource,
-                )
-
-                self._uow.job_repo.add_metric(new_metric)
-            else:
-                metric.value = value
-                metric.special_value = special_value
-                metric.timestamp = timestamp
+            self._uow.job_repo.set_metric(
+                job_id, metric_name, value, special_value, metric_step, timestamp
+            )
 
         return {
             "name": metric_name,

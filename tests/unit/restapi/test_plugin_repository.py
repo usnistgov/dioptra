@@ -276,6 +276,7 @@ def test_plugin_create_name_reuse_after_delete(
 
 
 def test_plugin_create_user_not_member(db_session: DBSession, account, plugin_repo):
+    account.group.public = False
     user = models.User("other", "password", "other@example.org")
     db_session.add(user)
     db_session.commit()
@@ -399,6 +400,7 @@ def test_plugin_create_snapshot_user_deleted(
 def test_plugin_create_snapshot_user_not_member(
     db_session: DBSession, account, plugin_repo
 ):
+    account.group.public = False
     plugin = make_plugin(account.user, account.group)
     plugin_repo.create(plugin)
     db_session.commit()
@@ -948,6 +950,7 @@ def test_plugin_create_file_group_deleted(
 def test_plugin_create_file_user_not_member(
     db_session: DBSession, account, plugin_repo, parent_plugin_id
 ):
+    account.group.public = False
     user = models.User("other", "password", "other@example.org")
     db_session.add(user)
     db_session.commit()
@@ -1699,8 +1702,14 @@ def test_plugin_add_and_get_one_task(db_session: DBSession, account, plugin_repo
         task for task in plugin_file.tasks if task.plugin_task_name == "save_model"
     )
 
-    assert plugin_repo.get_one_task(function_task.task_id) == function_task
-    assert plugin_repo.get_one_task(artifact_task.task_id) == artifact_task
+    assert (
+        plugin_repo.get_one_task(plugin_file.resource_id, function_task.task_id)
+        == function_task
+    )
+    assert (
+        plugin_repo.get_one_task(plugin_file.resource_id, artifact_task.task_id)
+        == artifact_task
+    )
     assert len(function_task.input_parameters) == 1
     assert len(function_task.output_parameters) == 1
     assert len(artifact_task.output_parameters) == 1
@@ -1708,7 +1717,7 @@ def test_plugin_add_and_get_one_task(db_session: DBSession, account, plugin_repo
 
 def test_plugin_get_one_task_missing(plugin_repo):
     with pytest.raises(errors.PluginTaskDoesNotExistError):
-        plugin_repo.get_one_task(12345)
+        plugin_repo.get_one_task(12345, 12345)
 
 
 # endregion

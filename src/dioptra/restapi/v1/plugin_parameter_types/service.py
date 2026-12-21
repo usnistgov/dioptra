@@ -439,20 +439,10 @@ class BuiltinPluginParameterTypeService(UnitOfWorkService):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        new_builtin_parameter_types = []
         with self._uow(commit):
-            for builtin_type_name in BUILTIN_TYPES:
-                type_ = models.PluginTaskParameterType(
-                    None,
-                    models.Resource("plugin_task_parameter_type", group),
-                    user,
-                    builtin_type_name,
-                    None,
-                )
-
-                self._uow.type_repo.create(type_, {repoutils.ResourceLockType.READONLY})
-
-                new_builtin_parameter_types.append(type_)
+            new_builtin_parameter_types = self._uow.type_repo.create_builtins(
+                user, group
+            )
 
         if commit:
             log.debug(

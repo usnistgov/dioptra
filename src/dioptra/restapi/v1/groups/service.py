@@ -16,7 +16,6 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform group endpoint operations."""
 
-import datetime
 from typing import Any, Final
 
 import structlog
@@ -29,7 +28,6 @@ from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
     EntityDoesNotExistError,
     EntityExistsError,
-    QueryParameterValidationError,
 )
 from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1.entity_types import EntityType
@@ -93,6 +91,7 @@ class GroupService(UnitOfWorkService):
         Args:
             name: The name requested by the user.
             creator: The user who created the group.
+            public: Whether the group is public.
 
         Returns:
             The new group object.
@@ -102,14 +101,12 @@ class GroupService(UnitOfWorkService):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        if not public:
-            raise QueryParameterValidationError("public", "must be true", public=public)
-
-        new_group = models.Group(name=name, creator=creator, public=True)
-        new_group.public = True
+        new_group = models.Group(name=name, creator=creator, public=public)
 
         with self._uow():
             self._uow.group_repo.create(new_group)
+            # Make initial grants visible to authorization before built-ins.
+            self._uow.session.flush()
             self._builtin_plugin_parameter_type_service.create_all(
                 user=creator,
                 group=new_group,
@@ -249,9 +246,7 @@ class GroupIdService(UnitOfWorkService):
             raise EntityExistsError(EntityType.GROUP, duplicate.group_id, name=name)
 
         with self._uow():
-            current_timestamp = datetime.datetime.now(tz=datetime.timezone.utc)
-            group.last_modified_on = current_timestamp
-            group.name = name
+            self._uow.group_repo.update(group, name)
 
         return group
 

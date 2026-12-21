@@ -33,6 +33,28 @@ from ..lib import helpers, routines
 from ..lib.asserts import assert_retrieving_deleted_resource_snapshots_works
 from ..test_utils import assert_retrieving_resource_works
 
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        routines.run_resource_visibility_tests,
+        routines.run_snapshot_visibility_tests,
+        routines.run_private_creation_denial_test,
+        routines.run_reader_write_denial_tests,
+        routines.run_request_actor_isolation_tests,
+        routines.run_private_group_draft_authorization_tests,
+        routines.run_tag_relationship_authorization_tests,
+    ],
+)
+def test_type_authorization(type_authorization_scenario, check):
+    check(type_authorization_scenario)
+
+
+@pytest.mark.parametrize("group", ["private", "public"])
+def test_type_authorized_crud(type_authorization_scenario, group):
+    routines.run_resource_authorized_crud_tests(type_authorization_scenario, group)
+
+
 # -- Assertions ------------------------------------------------------------------------
 
 

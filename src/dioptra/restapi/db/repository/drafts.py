@@ -25,6 +25,15 @@ from typing import Any
 
 import sqlalchemy as sa
 
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    DraftTarget,
+    ResourceTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import (
     DraftResource,
     Group,
@@ -49,6 +58,7 @@ from dioptra.restapi.db.repository.utils import (
     get_user_id,
 )
 from dioptra.restapi.db.repository.utils.common import get_resource_type
+from dioptra.restapi.db.repository.visibility import draft_visibility, group_visibility
 from dioptra.restapi.errors import (
     DraftAlreadyExistsError,
     DraftBaseInvalidError,
@@ -72,7 +82,9 @@ class DraftType(enum.Enum):
 class DraftsRepository:
     def __init__(self, session: CompatibleSession[S]) -> None:
         self._session = session
+        self.session = session
 
+    @authorize(Action.CREATE, target=DraftTarget("draft"))
     def create_draft_resource(
         self,
         draft: DraftResource,
@@ -91,8 +103,6 @@ class DraftsRepository:
             EntityDeletedError: if the draft creator or target owner is deleted,
                 or if the payload's base_resource_id refers to a deleted
                 resource
-            UserNotInGroupError: if the draft creator user is not a member of
-                the draft target owner group
             DraftBaseResourceDoesNotExistError: if the payload's
                 base_resource_id refers to a resource which does not exist
             DraftBaseInvalidError: if the payload's base_resource_id refers
@@ -115,6 +125,7 @@ class DraftsRepository:
 
         self._session.add(draft)
 
+    @authorize(Action.CREATE, target=DraftTarget("draft"))
     def create_draft_modification(
         self,
         draft: DraftResource,
@@ -138,8 +149,6 @@ class DraftsRepository:
             EntityDeletedError: if the draft creator or target owner is
                 deleted, or the payload's resource_id refers to a deleted
                 resource
-            UserNotInGroupError: if the draft creator user is not a member of
-                the draft target owner group
             DraftSnapshotIdInvalidError: if the payload's resource_snapshot_id
                 refers to a snapshot of a different resource than that referred
                 to by the payload's resource_id
@@ -230,6 +239,9 @@ class DraftsRepository:
                 get_resource_type(draft),
             )
 
+    @authorize(
+        Action.READ, target=CollectionTarget(CollectionVisibility.ACTOR_AND_GROUP)
+    )
     def get(
         self,
         draft_id: int,
@@ -270,6 +282,7 @@ class DraftsRepository:
         stmt = sa.select(DraftResource).where(
             DraftResource.draft_resource_id == draft_id,
             DraftResource.user_id == creator_id,
+            draft_visibility(self.session),
         )
 
         if resource_type is not None:
@@ -279,6 +292,7 @@ class DraftsRepository:
 
         return draft
 
+    @authorize(Action.READ, target=DraftTarget("draft_id"))
     def get_one(
         self,
         draft_id: int,
@@ -315,6 +329,7 @@ class DraftsRepository:
 
         return draft
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_resource(
         self,
         resource_id: int,
@@ -333,6 +348,7 @@ class DraftsRepository:
         """
 
         stmt = sa.select(Resource).where(Resource.resource_id == resource_id)
+        stmt = stmt.where(group_visibility(self.session, Resource.group_id))
 
         # I think apply_resource_deletion_policy() would not work here, since
         # Resource does not have a defined foreign key relationship with
@@ -345,6 +361,7 @@ class DraftsRepository:
         resource = self._session.scalar(stmt)
         return resource
 
+    @authorize(Action.READ, target=ResourceTarget("resource"))
     def get_draft_modification_by_user(
         self,
         user: User | int,
@@ -384,11 +401,13 @@ class DraftsRepository:
         stmt = sa.select(DraftResource).where(
             DraftResource.payload["resource_id"].as_integer() == resource_id,
             DraftResource.user_id == user_id,
+            draft_visibility(self.session),
         )
 
         draft = self._session.scalar(stmt)
         return draft
 
+    @authorize(Action.READ, target=ResourceTarget("resource"))
     def get_num_draft_modifications(
         self,
         resource: Resource | ResourceSnapshot | int,
@@ -433,6 +452,7 @@ class DraftsRepository:
             .select_from(DraftResource)
             .where(
                 DraftResource.payload["resource_id"].as_integer() == resource_id,
+                draft_visibility(self.session),
             )
         )
 
@@ -448,6 +468,9 @@ class DraftsRepository:
 
         return count
 
+    @authorize(
+        Action.READ, target=CollectionTarget(CollectionVisibility.ACTOR_AND_GROUP)
+    )
     def get_by_filters_paged(
         self,
         draft_type: DraftType,
@@ -517,6 +540,7 @@ class DraftsRepository:
             )
 
         filters = [
+            draft_visibility(self.session),
             DraftResource.user_id == user_id,
             DraftResource.resource_type == resource_type,
         ]
@@ -570,6 +594,7 @@ class DraftsRepository:
 
         return drafts, total_num_drafts
 
+    @authorize(Action.UPDATE, target=DraftTarget("draft"))
     def update(
         self,
         draft: DraftResource | int,
@@ -651,6 +676,7 @@ class DraftsRepository:
 
         return draft
 
+    @authorize(Action.DELETE, target=DraftTarget("draft"))
     def delete(
         self,
         draft: DraftResource | int,
@@ -687,6 +713,9 @@ class DraftsRepository:
         draft = self.get_one(draft_id, resource_type=resource_type, creator=creator)
         self._session.delete(draft)
 
+    @authorize(
+        Action.READ, target=CollectionTarget(CollectionVisibility.ACTOR_AND_GROUP)
+    )
     def has_draft_modifications(
         self,
         resources: Iterable[Resource | ResourceSnapshot | int],
@@ -717,6 +746,7 @@ class DraftsRepository:
         else:
             stmt = sa.select(DraftResource.payload["resource_id"].as_integer()).where(
                 DraftResource.payload["resource_id"].as_integer().in_(resource_ids),
+                draft_visibility(self.session),
             )
 
             if user is None:
@@ -731,6 +761,9 @@ class DraftsRepository:
 
         return resource_ids_with_drafts
 
+    @authorize(
+        Action.READ, target=CollectionTarget(CollectionVisibility.ACTOR_AND_GROUP)
+    )
     def has_draft_modification(
         self,
         resource: Resource | ResourceSnapshot | int,
@@ -758,6 +791,7 @@ class DraftsRepository:
                 sa.select(sa.literal_column("1"))
                 .select_from(DraftResource)
                 .where(DraftResource.payload["resource_id"].as_integer() == resource_id)
+                .where(draft_visibility(self.session))
             )
 
             if user is None:
@@ -776,6 +810,9 @@ class DraftsRepository:
             assert result is not None
 
         return result
+
+
+validate_authorization_declarations(DraftsRepository)
 
 
 def _assert_snapshot_and_resource_id_match(

@@ -75,6 +75,30 @@ def test_nested_mutations_reject_wrong_parent_type(
     assert set(db_session.execute(select(models.resource_dependencies_table))) == before
 
 
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        routines.run_resource_visibility_tests,
+        routines.run_snapshot_visibility_tests,
+        routines.run_private_creation_denial_test,
+        routines.run_reader_write_denial_tests,
+        routines.run_request_actor_isolation_tests,
+        routines.run_private_group_draft_authorization_tests,
+        routines.run_tag_relationship_authorization_tests,
+    ],
+)
+def test_experiment_authorization(experiment_authorization_scenario, check):
+    check(experiment_authorization_scenario)
+
+
+@pytest.mark.parametrize("group", ["private", "public"])
+def test_experiment_authorized_crud(experiment_authorization_scenario, group):
+    routines.run_resource_authorized_crud_tests(
+        experiment_authorization_scenario, group
+    )
+
+
 # -- Assertions ------------------------------------------------------------------------
 
 

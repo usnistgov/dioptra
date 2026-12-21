@@ -23,9 +23,10 @@ API endpoints.
 import datetime
 from contextlib import contextmanager
 from copy import deepcopy
-from typing import Any, Container, Iterable, Iterator, Type
+from dataclasses import dataclass
+from typing import Any, Callable, Container, Iterable, Iterator, Type
 
-from flask import g
+from flask import Flask, g
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,26 @@ import dioptra.restapi.db.models as models
 import dioptra.restapi.db.repository.utils as utils
 import dioptra.restapi.errors as errors
 from dioptra.restapi.db.models import ResourceSnapshot
+
+
+@dataclass(frozen=True)
+class ResourceAuthorizationScenario:
+    """Resource-neutral inputs for authenticated API authorization routines.
+
+    Resource suites provide valid create/update payloads and seed their own
+    resource type. Clients use independent real request-scoped ORM sessions.
+    """
+
+    app: Flask
+    route: str
+    ids: dict[str, int]
+    client_for: Callable[[str], FlaskClient]
+    create_payload: Callable[[int, str], dict[str, Any]]
+    update_payload: dict[str, Any] | Callable[[int], dict[str, Any]]
+
+    def update_for(self, group_id: int) -> dict[str, Any]:
+        payload = self.update_payload
+        return deepcopy(payload(group_id) if callable(payload) else payload)
 
 
 class DraftAuthorizationContext:

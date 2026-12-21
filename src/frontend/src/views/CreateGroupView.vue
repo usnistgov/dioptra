@@ -3,12 +3,6 @@
     title="Create Group"
     resourceType="group"
   />
-  <q-banner
-    rounded
-    class="bg-orange-2 text-dark q-mt-md"
-  >
-    Warning: All users can read and write resources in every group as permissions are not yet implemented.
-  </q-banner>
   <div :style="{ width: isMobile ? '100%' : isMedium ? '60%' : '50%' }">
     <fieldset class="q-mt-lg">
       <legend>Basic Info</legend>
@@ -32,9 +26,16 @@
         <q-checkbox
           v-model="isPublic"
           label="Public"
-          disable
+          aria-describedby="group-visibility-help"
           class="q-mb-sm"
         />
+        <div
+          id="group-visibility-help"
+          class="text-caption"
+        >
+          Private groups are accessible only to members. Public groups allow all authenticated users to read and write
+          resources.
+        </div>
       </q-form>
     </fieldset>
 
@@ -71,7 +72,7 @@ const isMedium = inject("isMedium");
 
 const form = ref();
 const name = ref("");
-const isPublic = ref(true);
+const isPublic = ref(false);
 
 const requiredRule = (val) => (val && val.length > 0) || "This field is required";
 

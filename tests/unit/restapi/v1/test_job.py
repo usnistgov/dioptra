@@ -44,6 +44,78 @@ from ..lib.asserts import assert_retrieving_deleted_resource_snapshots_works
 from ..test_utils import assert_retrieving_resource_works
 
 
+@pytest.mark.parametrize(
+    "check",
+    [
+        routines.run_resource_visibility_tests,
+        routines.run_request_actor_isolation_tests,
+    ],
+)
+def test_job_authorization(job_authorization_scenario, check):
+    check(job_authorization_scenario)
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "",
+        "/snapshots",
+        "/metrics",
+        "/metrics/accuracy/snapshots",
+        "/log",
+        "/mlflowRun",
+        "/parameters",
+        "/artifactParameters",
+        "/status",
+    ],
+)
+def test_job_private_subresources(job_authorization_scenario, suffix):
+    scenario = job_authorization_scenario
+    path = f"{scenario.route}/{scenario.ids['hidden']}{suffix}"
+    assert scenario.client_for("outsider").get(path).status_code == HTTPStatus.NOT_FOUND
+    response = scenario.client_for("reader").get(path)
+    assert response.status_code == HTTPStatus.OK, response.json
+
+
+def test_job_worker_permissions(job_authorization_scenario):
+    scenario = job_authorization_scenario
+    path = f"{scenario.route}/{scenario.ids['hidden']}/metrics"
+    payload = {
+        "name": "accuracy",
+        "value": 0.9,
+        "step": 1,
+        "timestamp": "2026-12-09T00:00:00+00:00",
+    }
+    assert (
+        scenario.client_for("outsider").post(path, json=payload).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    assert (
+        scenario.client_for("reader").post(path, json=payload).status_code
+        == HTTPStatus.FORBIDDEN
+    )
+    response = scenario.client_for("worker").post(path, json=payload)
+    assert response.status_code == HTTPStatus.OK, response.json
+
+
+def test_job_status_uses_worker_authority(job_authorization_scenario):
+    scenario = job_authorization_scenario
+    job = (
+        scenario.client_for("owner")
+        .get(f"{scenario.route}/{scenario.ids['hidden']}")
+        .json
+    )
+    path = f"/api/v1/experiments/{job['experiment']['id']}/jobs/{job['id']}/status"
+    for actor, status in (
+        ("outsider", HTTPStatus.NOT_FOUND),
+        ("reader", HTTPStatus.FORBIDDEN),
+    ):
+        response = scenario.client_for(actor).put(path, json={"status": "started"})
+        assert response.status_code == status, response.json
+    response = scenario.client_for("worker").put(path, json={"status": "started"})
+    assert response.status_code == HTTPStatus.OK, response.json
+
+
 @pytest.fixture
 def registered_job_logs(dioptra_client, registered_jobs):
     log_records = [

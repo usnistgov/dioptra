@@ -52,6 +52,30 @@ from ..lib import helpers, routines
 from ..lib.asserts import assert_retrieving_deleted_resource_snapshots_works
 from ..test_utils import assert_retrieving_resource_works, assert_searchable_field_works
 
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        routines.run_resource_visibility_tests,
+        routines.run_snapshot_visibility_tests,
+        routines.run_private_creation_denial_test,
+        routines.run_reader_write_denial_tests,
+        routines.run_request_actor_isolation_tests,
+        routines.run_private_group_draft_authorization_tests,
+        routines.run_tag_relationship_authorization_tests,
+    ],
+)
+def test_entrypoint_authorization(entrypoint_authorization_scenario, check):
+    check(entrypoint_authorization_scenario)
+
+
+@pytest.mark.parametrize("group", ["private", "public"])
+def test_entrypoint_authorized_crud(entrypoint_authorization_scenario, group):
+    routines.run_resource_authorized_crud_tests(
+        entrypoint_authorization_scenario, group
+    )
+
+
 # -- Dry runs and lint -----------------------------------------------------------------
 
 
@@ -284,7 +308,7 @@ def test_dry_run_error_matches_save(
     saved = _request_entrypoint_candidate(dioptra_client, payload, entrypoint_id)
     assert preview.status_code == saved.status_code
     assert preview.status_code >= 400
-    assert preview.json()["error"] == saved.json()["error"]
+    assert preview.json().get("error") == saved.json().get("error")
     assert preview.json()["message"] == saved.json()["message"]
     assert preview.json().get("detail") == saved.json().get("detail")
 
@@ -387,8 +411,7 @@ def test_dry_run_and_lint_require_group_membership(
         dioptra_client, payload, entrypoint_id, validate_only=True
     )
     saved = _request_entrypoint_candidate(dioptra_client, payload, entrypoint_id)
-    assert preview.status_code == saved.status_code == HTTPStatus.BAD_REQUEST
-    assert preview.json()["error"] == saved.json()["error"] == "UserNotInGroupError"
+    assert preview.status_code == saved.status_code == HTTPStatus.NOT_FOUND
     payload["taskGraph"] = "selected:\n  unknown_task: {}\n"
     lint_payload = {
         k: v
@@ -401,7 +424,6 @@ def test_dry_run_and_lint_require_group_membership(
         else dioptra_client.entrypoints.lint(lint_payload)
     )
     assert lint.status_code == saved.status_code, lint.json()
-    assert lint.json()["error"] == saved.json()["error"]
 
 
 def test_lint_missing_resource_and_documented_routes(client, auth_account):
@@ -2406,6 +2428,8 @@ def test_interface_lifecycle_combined_candidate_is_atomic(
     dependency_injector,
     db_session,
     advance_both,
+    actor_session,
+    auth_account,
 ):
     """Require both changed swap tasks and preserve history on success or failure."""
     case = entrypoint_interface_lifecycle
@@ -2418,9 +2442,10 @@ def test_interface_lifecycle_combined_candidate_is_atomic(
     selected = case["plugins"] if advance_both else case["plugins"][:1]
     if not advance_both:
         with pytest.raises(EntrypointValidationError) as rejected:
-            _combined_interface_update(
-                dependency_injector, entrypoint, case["new_graph"], selected
-            )
+            with actor_session(auth_account["id"]):
+                _combined_interface_update(
+                    dependency_injector, entrypoint, case["new_graph"], selected
+                )
         assert "interface requires 2" in str(rejected.value._validation_error_dict)
         assert _entrypoint_lifecycle_state(db_session, entrypoint["id"]) == before
         assert (
@@ -2428,9 +2453,10 @@ def test_interface_lifecycle_combined_candidate_is_atomic(
             == entrypoint["snapshot"]
         )
     else:
-        _combined_interface_update(
-            dependency_injector, entrypoint, case["new_graph"], selected
-        )
+        with actor_session(auth_account["id"]):
+            _combined_interface_update(
+                dependency_injector, entrypoint, case["new_graph"], selected
+            )
         saved = dioptra_client.entrypoints.get_by_id(entrypoint["id"]).json()
         after = _entrypoint_lifecycle_state(db_session, entrypoint["id"])
         assert saved["snapshot"] != entrypoint["snapshot"]
@@ -2481,6 +2507,8 @@ def test_interface_lifecycle_combined_update_advances_plugins_independently(
     dependency_injector,
     db_session,
     selected_index,
+    actor_session,
+    auth_account,
 ):
     """Advance one compatible plugin while retaining the other plugin's pin."""
     case = entrypoint_interface_lifecycle
@@ -2490,9 +2518,10 @@ def test_interface_lifecycle_combined_update_advances_plugins_independently(
     }
     before = _entrypoint_lifecycle_state(db_session, entrypoint["id"])
     selected = case["plugins"][selected_index]
-    _combined_interface_update(
-        dependency_injector, entrypoint, case["old_graph"], [selected]
-    )
+    with actor_session(auth_account["id"]):
+        _combined_interface_update(
+            dependency_injector, entrypoint, case["old_graph"], [selected]
+        )
     saved = dioptra_client.entrypoints.get_by_id(entrypoint["id"]).json()
     after = _entrypoint_lifecycle_state(db_session, entrypoint["id"])
     assert after["snapshots"][saved["snapshot"]] == {
@@ -2615,6 +2644,8 @@ def test_interface_lifecycle_combined_retry_resolves_latest_resource_ids(
     dependency_injector,
     db_session,
     publish_between,
+    actor_session,
+    auth_account,
 ):
     """Characterize resource-ID retries and separate content from snapshot history."""
     case = entrypoint_interface_lifecycle
@@ -2623,18 +2654,20 @@ def test_interface_lifecycle_combined_retry_resolves_latest_resource_ids(
         plugin: case["publish"](index, split_outputs=True)
         for index, plugin in enumerate(case["plugins"])
     }
-    _combined_interface_update(
-        dependency_injector, entrypoint, case["new_graph"], case["plugins"]
-    )
+    with actor_session(auth_account["id"]):
+        _combined_interface_update(
+            dependency_injector, entrypoint, case["new_graph"], case["plugins"]
+        )
     first = dioptra_client.entrypoints.get_by_id(entrypoint["id"]).json()
     if publish_between:
         pins[case["plugins"][0]] = case["publish"](
             0, split_outputs=True, description="published between retries"
         )
     before = _entrypoint_lifecycle_state(db_session, entrypoint["id"])
-    _combined_interface_update(
-        dependency_injector, entrypoint, case["new_graph"], case["plugins"]
-    )
+    with actor_session(auth_account["id"]):
+        _combined_interface_update(
+            dependency_injector, entrypoint, case["new_graph"], case["plugins"]
+        )
     second = dioptra_client.entrypoints.get_by_id(entrypoint["id"]).json()
     after = _entrypoint_lifecycle_state(db_session, entrypoint["id"])
     assert second["snapshot"] != first["snapshot"]
@@ -3091,7 +3124,7 @@ def test_put_snapshot_selection_checks_resource_access_and_deletion(
         assert response.status_code == HTTPStatus.OK, response.text
     else:
         owner = db_session.get(models.User, registered_users["user2"]["id"])
-        resource.owner = models.Group(name="private-plugin-group", creator=owner)
+        resource.owner = models.Group(name="private-plugin-group", creator=owner, public=False)
         db_session.commit()
     payload = _interface_update_payload(case)
     if role == "artifactPluginSnapshotIds":
@@ -3108,11 +3141,11 @@ def test_put_snapshot_selection_checks_resource_access_and_deletion(
             validate_only=validate_only,
         )
         assert response.status_code == (
-            HTTPStatus.LOCKED if problem == "deleted" else HTTPStatus.BAD_REQUEST
+            HTTPStatus.LOCKED if problem == "deleted" else HTTPStatus.NOT_FOUND
         ), response.text
         result = response.json()
         assert result["error"] == (
-            "EntityDeletedError" if problem == "deleted" else "UserNotInGroupError"
+            "EntityDeletedError" if problem == "deleted" else "EntityDoesNotExistError"
         )
         results.append(result)
         assert (
@@ -3284,12 +3317,8 @@ def test_put_name_conflict_rolls_back_replaced_associations(
 
     def inspect_dependencies_then_persist(self, candidate):
         self.session.flush()
-        dependencies = self.session.execute(
-            select(resource_dependencies_table).where(
-                resource_dependencies_table.c.parent_resource_id == entrypoint["id"]
-            )
-        ).all()
-        replaced.append({row[1] for row in dependencies})
+        dependencies = candidate.resource.children
+        replaced.append({resource.resource_id for resource in dependencies})
         assert replaced[-1] == {queue}
         assert candidate.resource.latest_snapshot_id == original["snapshot"]
         return persist(self, candidate)

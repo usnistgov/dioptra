@@ -43,6 +43,60 @@ from ..test_utils import (
     match_normalized_json,
 )
 
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        routines.run_resource_visibility_tests,
+        routines.run_snapshot_visibility_tests,
+        routines.run_private_creation_denial_test,
+        routines.run_reader_write_denial_tests,
+        routines.run_request_actor_isolation_tests,
+        routines.run_private_group_draft_authorization_tests,
+        routines.run_tag_relationship_authorization_tests,
+    ],
+)
+def test_plugin_authorization(plugin_authorization_scenario, check):
+    check(plugin_authorization_scenario)
+
+
+@pytest.mark.parametrize("group", ["private", "public"])
+def test_plugin_authorized_crud(plugin_authorization_scenario, group):
+    routines.run_resource_authorized_crud_tests(plugin_authorization_scenario, group)
+
+
+def test_plugin_file_authorization(plugin_authorization_scenario):
+    scenario = plugin_authorization_scenario
+    owner = scenario.client_for("owner")
+    path = f"{scenario.route}/{scenario.ids['hidden']}/files"
+    payload = {
+        "filename": "task.py",
+        "contents": "def noop(): pass",
+        "tasks": {
+            "functions": [{"name": "noop", "inputParams": [], "outputParams": []}]
+        },
+    }
+    response = owner.post(path, json=payload)
+    assert response.status_code == HTTPStatus.OK, response.json
+    file_path = f"{path}/{response.json['id']}"
+    assert (
+        scenario.client_for("outsider").get(file_path).status_code
+        == HTTPStatus.NOT_FOUND
+    )
+    assert scenario.client_for("reader").get(file_path).status_code == HTTPStatus.OK
+    assert (
+        scenario.client_for("reader").put(file_path, json=payload).status_code
+        == HTTPStatus.FORBIDDEN
+    )
+    assert (
+        scenario.client_for("reader").delete(file_path).status_code
+        == HTTPStatus.FORBIDDEN
+    )
+    response = owner.put(file_path, json=payload)
+    assert response.status_code == HTTPStatus.OK, response.json
+    assert owner.delete(file_path).status_code == HTTPStatus.OK
+
+
 # -- Assertions Plugins ----------------------------------------------------------------
 
 

@@ -22,6 +22,16 @@ from collections.abc import Iterable, Sequence
 from typing import Any, Final, overload
 
 import dioptra.restapi.db.repository.utils as utils
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    RelatedResourcesTarget,
+    ResourceTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import Group, Queue, Resource, Tag
 from dioptra.restapi.v1.entity_types import EntityType
 
@@ -44,6 +54,7 @@ class QueueRepository:
     def __init__(self, session: utils.CompatibleSession[utils.S]):
         self.session = session
 
+    @authorize(Action.CREATE, target=GroupTarget("queue"))
     def create(self, queue: Queue) -> None:
         """
         Create a new queue resource.  This creates both the resource and the
@@ -78,6 +89,7 @@ class QueueRepository:
 
         self.session.add(queue)
 
+    @authorize(Action.UPDATE, target=ResourceTarget("queue"))
     def create_snapshot(self, queue: Queue) -> None:
         """
         Create a new queue snapshot.
@@ -114,6 +126,7 @@ class QueueRepository:
 
         self.session.add(queue)
 
+    @authorize(Action.DELETE, target=ResourceTarget("queue"))
     def delete(self, queue: Queue | int) -> None:
         """
         Delete a queue.  No-op if the queue is already deleted.
@@ -128,6 +141,10 @@ class QueueRepository:
 
         utils.delete_resource(self.session, queue, EntityType.QUEUE)
 
+    @authorize(
+        Action.UPDATE,
+        target=RelatedResourcesTarget("queue", replace=True, parents=True),
+    )
     def unlink_entrypoints(self, queue: Queue | int) -> None:
         """
         "Unlink" the all parent entry points from the given queue.  This
@@ -157,6 +174,7 @@ class QueueRepository:
         deletion_policy: utils.DeletionPolicy,
     ) -> Sequence[Queue]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         resource_ids: int | Iterable[int],
@@ -178,6 +196,7 @@ class QueueRepository:
             self.session, Queue, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one(
         self,
         resource_id: int,
@@ -207,6 +226,7 @@ class QueueRepository:
             self.session, Queue, resource_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_name(
         self,
         name: str,
@@ -235,6 +255,7 @@ class QueueRepository:
             self.session, Queue, name, group, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         group: Group | int | None,
@@ -286,3 +307,6 @@ class QueueRepository:
             descending,
             deletion_policy,
         )
+
+
+validate_authorization_declarations(QueueRepository)

@@ -22,13 +22,24 @@ from collections.abc import Iterable, Sequence, Set
 from typing import Any, Final, overload
 
 import dioptra.restapi.db.repository.utils as utils
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    ResourceTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import (
     Group,
     PluginTaskParameterType,
     Resource,
     Tag,
+    User,
 )
 from dioptra.restapi.v1.entity_types import EntityType
+from dioptra.task_engine.type_registry import BUILTIN_TYPES
 
 
 class TypeRepository:
@@ -51,6 +62,21 @@ class TypeRepository:
     def __init__(self, session: utils.CompatibleSession[utils.S]):
         self.session = session
 
+    @authorize(Action.CREATE, target=GroupTarget("group"))
+    def create_builtins(
+        self, user: User, group: Group
+    ) -> list[PluginTaskParameterType]:
+        """Create the read-only built-in types without committing the transaction."""
+        types = []
+        for name in BUILTIN_TYPES:
+            type_ = PluginTaskParameterType(
+                None, Resource("plugin_task_parameter_type", group), user, name, None
+            )
+            self.create(type_, {utils.ResourceLockType.READONLY})
+            types.append(type_)
+        return types
+
+    @authorize(Action.CREATE, target=GroupTarget("type_"))
     def create(
         self,
         type_: PluginTaskParameterType,
@@ -85,6 +111,7 @@ class TypeRepository:
         self.session.add(type_)
         utils.add_resource_lock_types(self.session, type_, locks)
 
+    @authorize(Action.UPDATE, target=ResourceTarget("type_"))
     def create_snapshot(self, type_: PluginTaskParameterType) -> None:
         """
         Create a new type snapshot.
@@ -129,6 +156,7 @@ class TypeRepository:
         deletion_policy: utils.DeletionPolicy,
     ) -> Sequence[PluginTaskParameterType]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         resource_ids: int | Iterable[int],
@@ -150,6 +178,7 @@ class TypeRepository:
             self.session, PluginTaskParameterType, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_exact(
         self,
         resource_ids: Sequence[int],
@@ -175,6 +204,7 @@ class TypeRepository:
             self.session, PluginTaskParameterType, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one(
         self,
         resource_id: int,
@@ -220,6 +250,7 @@ class TypeRepository:
         deletion_policy: utils.DeletionPolicy = utils.DeletionPolicy.NOT_DELETED,
     ) -> Sequence[PluginTaskParameterType]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_name(
         self,
         name: str | Iterable[str],
@@ -251,6 +282,7 @@ class TypeRepository:
             self.session, PluginTaskParameterType, name, group, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         group: Group | int | None,
@@ -303,6 +335,7 @@ class TypeRepository:
             deletion_policy,
         )
 
+    @authorize(Action.DELETE, target=ResourceTarget("type_"))
     def delete(self, type_: PluginTaskParameterType | int) -> None:
         """
         Delete a type.  No-op if the type is already deleted.
@@ -317,3 +350,6 @@ class TypeRepository:
         utils.delete_resource(
             self.session, type_, EntityType.PLUGIN_TASK_PARAMETER_TYPE
         )
+
+
+validate_authorization_declarations(TypeRepository)

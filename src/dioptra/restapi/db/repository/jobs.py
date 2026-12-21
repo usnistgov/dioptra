@@ -18,6 +18,7 @@
 The job repository: data operations related to jobs, job metrics, and job logs
 """
 
+import datetime
 from collections.abc import Iterable, Sequence
 from typing import Any, Final, overload
 from uuid import UUID
@@ -26,6 +27,15 @@ import sqlalchemy as sa
 from sqlalchemy import func, select
 
 import dioptra.restapi.db.repository.utils as utils
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    ResourceTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import (
     EntryPoint,
     EntryPointJob,
@@ -42,6 +52,7 @@ from dioptra.restapi.db.models import (
 from dioptra.restapi.db.models.jobs import JobLog, JobLogRecord, JobMetric, JobMlflowRun
 from dioptra.restapi.db.repository.utils.checks import assert_resource_registered
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
+from dioptra.restapi.db.repository.visibility import resource_visibility
 from dioptra.restapi.errors import (
     EntityDoesNotExistError,
     JobInvalidStatusTransitionError,
@@ -86,6 +97,35 @@ class JobRepository:
     def __init__(self, session: utils.CompatibleSession[utils.S]):
         self.session = session
 
+    @authorize(Action.CREATE, target=ResourceTarget("experiment_id"))
+    @authorize(Action.READ, target=ResourceTarget("entrypoint_id"))
+    @authorize(Action.READ, target=ResourceTarget("queue_id"))
+    def prepare_submission(
+        self, experiment_id: int, entrypoint_id: int, queue_id: int
+    ) -> None:
+        """Authorize submission and validate its registered resource links."""
+        utils.assert_resource_registered(
+            self.session,
+            experiment_id,
+            entrypoint_id,
+            parent_type=EntityType.EXPERIMENT,
+            child_type=EntityType.ENTRY_POINT,
+        )
+        utils.assert_resource_registered(
+            self.session,
+            entrypoint_id,
+            queue_id,
+            parent_type=EntityType.ENTRY_POINT,
+            child_type=EntityType.QUEUE,
+        )
+
+    @authorize(Action.UPDATE, target=ResourceTarget("job_id"))
+    def bind_run(self, job_id: int, run_id: str) -> None:
+        """Associate an MLflow run with an authorized, active job."""
+        self.get_one(job_id, DeletionPolicy.NOT_DELETED)
+        self.session.add(JobMlflowRun(job_resource_id=job_id, mlflow_run_id=run_id))
+
+    @authorize(Action.CREATE, target=GroupTarget("job"))
     def create(self, job: Job) -> None:
         """
         Create a new job resource.  This creates both the resource and the
@@ -105,17 +145,12 @@ class JobRepository:
                 is deleted, or a referenced resource is deleted
             EntityNotRegisteredError: if the entrypoint is not registered to
                 the experiment or the queue is not registered to the entrypoint
-            UserNotInGroupError: if the user creator is not a member of the
-                group who will own the resource
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "job"
         """
 
         # Consistency rules:
         # - Job snapshots must be of job resources
-        # - For now, the snapshot creator must be a member of the group who
-        #   owns the resource.  I think this will become more complicated when
-        #   we implement shares and permissions.
 
         utils.assert_can_create_resource(self.session, job, EntityType.JOB)
 
@@ -148,10 +183,12 @@ class JobRepository:
 
         self.session.add(job)
 
+    @authorize(Action.UPDATE, target=ResourceTarget("job_id"))
     def add_mlflow_run(self, job_id: int, run_id: UUID) -> None:
         """Stage the association between a job and its externally allocated run."""
         self.session.add(JobMlflowRun(job_resource_id=job_id, mlflow_run_id=run_id))
 
+    @authorize(Action.UPDATE, target=ResourceTarget("job"))
     def create_snapshot(self, job: Job) -> None:
         """
         Create a new job snapshot.
@@ -165,17 +202,12 @@ class JobRepository:
             EntityExistsError: if the snapshot already exists
             EntityDeletedError: if the job is deleted, or the snapshot creator
                 user is deleted
-            UserNotInGroupError: if the snapshot creator user is not a member
-                of the group who owns the job
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "job"
         """
         # Consistency rules:
         # - Job snapshots must be of job resources
         # - Snapshot timestamps must be monotonically increasing(?)
-        # - For now, the snapshot creator must be a member of the group who
-        #   owns the resource.  I think this will become more complicated when
-        #   we implement shares and permissions.
 
         utils.assert_can_create_snapshot(self.session, job, EntityType.JOB)
 
@@ -184,6 +216,7 @@ class JobRepository:
 
         self.session.add(job)
 
+    @authorize(Action.DELETE, target=ResourceTarget("job"))
     def delete(self, job: Job | int) -> None:
         """
         Delete a job.  No-op if the job is already deleted.
@@ -211,6 +244,7 @@ class JobRepository:
         deletion_policy: utils.DeletionPolicy,
     ) -> Sequence[Job]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         resource_ids: int | Iterable[int],
@@ -232,6 +266,7 @@ class JobRepository:
             self.session, Job, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("job_id"))
     def get_one(
         self,
         job_id: int,
@@ -270,6 +305,7 @@ class JobRepository:
 
         return job
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         group: Group | int | None,
@@ -338,6 +374,7 @@ class JobRepository:
             additional_query_terms,
         )
 
+    @authorize(Action.UPDATE, target=ResourceTarget("job_id"))
     def set_status(
         self,
         job_id: int,
@@ -380,6 +417,7 @@ class JobRepository:
 
         return self.add_status_snapshot(job, status, creator)
 
+    @authorize(Action.UPDATE, target=ResourceTarget("job"))
     def add_status_snapshot(self, job: Job, status: str, creator: User) -> Job:
         """Stage a lifecycle snapshot, preserving the job's associations."""
         new_job = Job(
@@ -397,6 +435,7 @@ class JobRepository:
 
         return new_job
 
+    @authorize(Action.READ, target=ResourceTarget("job_id"))
     def get_latest_metrics(self, job_id: int):
         """Get the latest metric values for a job.
 
@@ -419,6 +458,7 @@ class JobRepository:
 
         return self.session.scalars(stmt).all()
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_latest_metrics_for_jobs(
         self, job_ids: Iterable[int]
     ) -> dict[int, list[JobMetric]]:
@@ -438,6 +478,7 @@ class JobRepository:
         stmt = select(JobMetric).where(
             JobMetric.is_latest,
             JobMetric.job_resource_id.in_(job_ids_tuple),
+            resource_visibility(self.session, JobMetric.job_resource_id),
         )
 
         metrics_by_job_id: dict[int, list[JobMetric]] = {}
@@ -446,6 +487,7 @@ class JobRepository:
 
         return metrics_by_job_id
 
+    @authorize(Action.READ, target=ResourceTarget("job_id"))
     def get_metric_step(
         self, job_id: int, metric_name: str, metric_step: int
     ) -> JobMetric | None:
@@ -476,6 +518,7 @@ class JobRepository:
 
         return self.session.scalar(stmt)
 
+    @authorize(Action.READ, target=ResourceTarget("job_id"))
     def get_metric_history(self, job_id: int, metric_name: str) -> Sequence[JobMetric]:
         """Get all metric records for a job and metric name.
 
@@ -507,6 +550,7 @@ class JobRepository:
 
         return self.session.scalars(stmt).unique().all()
 
+    @authorize(Action.READ, target=ResourceTarget("job_id"))
     def get_metric_history_paged(
         self,
         job_id: int,
@@ -560,14 +604,36 @@ class JobRepository:
 
         return self.session.scalars(page_stmt).unique().all(), total_count
 
-    def add_metric(self, metric: JobMetric) -> None:
-        """Add a metric record to the current session.
+    @authorize(Action.UPDATE, target=ResourceTarget("job_id"))
+    def set_metric(
+        self,
+        job_id: int,
+        name: str,
+        value: float,
+        special_value: str | None,
+        step: int,
+        timestamp: datetime.datetime,
+    ) -> JobMetric:
+        """Create or update a named metric step on an authorized, active job."""
+        job = self.get_one(job_id, DeletionPolicy.NOT_DELETED)
+        metric = self.get_metric_step(job_id, name, step)
+        if metric is None:
+            metric = JobMetric(
+                name=name,
+                value=value,
+                special_value=special_value,
+                step=step,
+                timestamp=timestamp,
+                job_resource=job.resource,
+            )
+            self.session.add(metric)
+        else:
+            metric.value = value
+            metric.special_value = special_value
+            metric.timestamp = timestamp
+        return metric
 
-        Args:
-            metric: The metric record to add.
-        """
-        self.session.add(metric)
-
+    @authorize(Action.UPDATE, target=ResourceTarget("job_id"))
     def add_logs(
         self,
         job_id: int,
@@ -596,6 +662,7 @@ class JobRepository:
 
         return job_logs
 
+    @authorize(Action.READ, target=ResourceTarget("job_id"))
     def get_logs(
         self,
         job_id: int,
@@ -667,6 +734,9 @@ class JobRepository:
             page_stmt = page_stmt.order_by(JobLog.id)
 
         return self.session.scalars(page_stmt).all(), total_count
+
+
+validate_authorization_declarations(JobRepository)
 
 
 def apply_experiment_filter(stmt: sa.Select, experiment_id: int) -> sa.Select:

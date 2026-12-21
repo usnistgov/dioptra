@@ -27,10 +27,7 @@ from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
 from dioptra.restapi.db.unit_of_work import UnitOfWork
-from dioptra.restapi.errors import (
-    DioptraError,
-    JobMlflowRunNotSetError,
-)
+from dioptra.restapi.errors import DioptraError
 from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -52,7 +49,7 @@ def _associate_artifact_task(
                 "plugin_snapshot_id must be provided if task_id is provided"
             )
 
-        plugin_task = plugin_repo.get_one_task(task_id)
+        plugin_task = plugin_repo.get_one_plugin_task(plugin_snapshot_id, task_id)
         if not isinstance(plugin_task, models.ArtifactTask):
             raise DioptraError("task_id provided was not an Artifact Task")
 
@@ -125,13 +122,7 @@ class ArtifactService(UnitOfWorkService):
         """
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
-        job = self._uow.job_repo.get_one(job_id, DeletionPolicy.NOT_DELETED)
-
-        if group_id != job.resource.group_id:
-            raise DioptraError("Artifact group must match the job's owning group.")
-
-        if job.mlflow_run is None:
-            raise JobMlflowRunNotSetError
+        job = self._uow.artifact_repo.prepare_registration(job_id, group_id)
 
         artifact_file = self._job_run_store.find_artifact(
             run_id=job.mlflow_run.mlflow_run_id.hex, artifact_path=artifact_path

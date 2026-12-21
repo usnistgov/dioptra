@@ -160,12 +160,12 @@ class GroupMutableFieldsSchema(ResourceNameSchema):
 
 
 class GroupCreateSchema(GroupMutableFieldsSchema):
-    """Schema for creating groups in phase 1 public-only mode."""
+    """Schema for creating public or private groups."""
 
     public = fields.Boolean(
         attribute="public",
         load_default=True,
-        metadata={"description": "Groups must be public in this phase."},
+        metadata={"description": "Whether the Group is public."},
     )
 
 

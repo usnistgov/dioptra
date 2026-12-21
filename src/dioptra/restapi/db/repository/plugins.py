@@ -26,10 +26,23 @@ import sqlalchemy as sa
 from sqlalchemy.orm import aliased
 
 import dioptra.restapi.db.repository.utils as utils
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    RelatedResourcesTarget,
+    ResourceTarget,
+    SnapshotTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db import models as m
 from dioptra.restapi.db.models import Group, Plugin, PluginFile, Resource, Tag
 from dioptra.restapi.db.models.plugins import PluginTaskParameterType
+from dioptra.restapi.db.repository.visibility import resource_visibility
 from dioptra.restapi.errors import (
+    DioptraError,
     EntityDoesNotExistError,
     EntityRelationshipDoesNotExistError,
     InputParameterNotUniqueError,
@@ -70,6 +83,68 @@ class PluginRepository:
     def __init__(self, session: utils.CompatibleSession[utils.S]):
         self.session = session
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
+    def get_snapshot_selection(self, snapshot_id: int) -> sa.Row[tuple[Plugin, int]]:
+        """Return a visible plugin snapshot and its resource's latest snapshot ID."""
+        selection = self.session.execute(
+            sa.select(Plugin, Resource.latest_snapshot_id)
+            .join(Resource)
+            .where(
+                Plugin.resource_snapshot_id == snapshot_id,
+                resource_visibility(self.session, Plugin.resource_id),
+            )
+        ).first()
+        if selection is None:
+            raise EntityDoesNotExistError(
+                EntityType.PLUGIN, plugin_snapshot_id=snapshot_id
+            )
+        utils.assert_resource_exists(
+            self.session, selection[0].resource, utils.DeletionPolicy.NOT_DELETED
+        )
+        return selection
+
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
+    def get_files_for_snapshots(
+        self, plugin_snapshot_ids: Iterable[int]
+    ) -> list[m.PluginPluginFile]:
+        """Return visible file associations for visible plugin snapshots.
+
+        Reject multiple selected snapshots of the same plugin resource.
+        """
+        plugins = self.session.scalars(
+            sa.select(Plugin).where(
+                Plugin.resource_snapshot_id.in_(tuple(plugin_snapshot_ids)),
+                resource_visibility(self.session, Plugin.resource_id),
+            )
+        ).all()
+        seen = {}
+        files = []
+        for plugin in plugins:
+            if plugin.resource_id in seen:
+                raise DioptraError(
+                    f"Two plugin snapshot IDs, {plugin.resource_snapshot_id} and "
+                    f"{seen[plugin.resource_id]}, point to the same resource ID "
+                    f"{plugin.resource_id}. Only one snapshot ID per resource ID is allowed."
+                )
+            seen[plugin.resource_id] = plugin.resource_snapshot_id
+            files.extend(
+                self.session.scalars(
+                    sa.select(m.PluginPluginFile)
+                    .join(
+                        PluginFile,
+                        PluginFile.resource_snapshot_id
+                        == m.PluginPluginFile.plugin_file_resource_snapshot_id,
+                    )
+                    .where(
+                        m.PluginPluginFile.plugin_resource_snapshot_id
+                        == plugin.resource_snapshot_id,
+                        resource_visibility(self.session, PluginFile.resource_id),
+                    )
+                ).unique()
+            )
+        return files
+
+    @authorize(Action.CREATE, target=GroupTarget("plugin"))
     def create(self, plugin: Plugin):
         """
         Create a new plugin resource. This creates both the resource and
@@ -87,8 +162,6 @@ class PluginRepository:
             EntityDeletedError: if the plugin, its creator, or its group
                 owner is deleted, or if all plugin files exist but some
                 are deleted
-            UserNotInGroupError: if the plugin creator is not a member of
-                the group who will own the resource
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "plugin"
         """
@@ -97,6 +170,7 @@ class PluginRepository:
 
         self.session.add(plugin)
 
+    @authorize(Action.UPDATE, target=ResourceTarget("plugin"))
     def create_snapshot(
         self, plugin: Plugin, plugin_files: Sequence[PluginFile] | None = None
     ) -> None:
@@ -117,8 +191,6 @@ class PluginRepository:
                 the same group
             EntityDeletedError: if the plugin resource or snapshot creator
                 user is deleted
-            UserNotInGroupError: if the snapshot creator user is not a member
-                of the group who owns the plugin
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "plugin"
         """
@@ -148,6 +220,7 @@ class PluginRepository:
         deletion_policy: utils.DeletionPolicy,
     ) -> Sequence[Plugin]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         resource_ids: int | Iterable[int],
@@ -169,6 +242,7 @@ class PluginRepository:
             self.session, Plugin, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_exact(
         self,
         resource_ids: Sequence[int],
@@ -194,6 +268,7 @@ class PluginRepository:
             self.session, Plugin, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one(
         self,
         resource_id: int,
@@ -223,6 +298,7 @@ class PluginRepository:
             self.session, Plugin, resource_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one_snapshot(
         self,
         resource_id: int,
@@ -254,6 +330,7 @@ class PluginRepository:
             self.session, Plugin, resource_id, snapshot_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_name(
         self,
         name: str,
@@ -280,6 +357,7 @@ class PluginRepository:
             self.session, Plugin, name, group, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         group: Group | int | None,
@@ -330,6 +408,7 @@ class PluginRepository:
             additional_query_terms=additional_query_terms,
         )
 
+    @authorize(Action.DELETE, target=ResourceTarget("plugin"))
     def delete(self, plugin: Plugin | int):
         """
         Delete a plugin and its current files, preserving historical snapshots.
@@ -406,6 +485,8 @@ class PluginRepository:
                 plugin_id=plugin_id,
             )
 
+    @authorize(Action.UPDATE, target=ResourceTarget("plugin"))
+    @authorize(Action.CREATE, target=GroupTarget("plugin_file"))
     def create_file(self, plugin_file: PluginFile, plugin: Plugin | int) -> Plugin:
         """
         Create a new plugin file resource. This creates both the resource and
@@ -426,8 +507,6 @@ class PluginRepository:
                 the group owner or user creator do not exist
             EntityDeletedError: if the plugin file, its creator, or its group
                 owner is deleted
-            UserNotInGroupError: if the plugin file creator is not a member of
-                the group who will own the resource
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "plugin_file"
         """
@@ -446,6 +525,8 @@ class PluginRepository:
             plugin, [*files, plugin_file], plugin_file.creator
         )
 
+    @authorize(Action.UPDATE, target=ResourceTarget("plugin"))
+    @authorize(Action.UPDATE, target=ResourceTarget("plugin_file"))
     def create_file_snapshot(
         self, plugin_file: PluginFile, plugin: Plugin | int
     ) -> Plugin:
@@ -467,8 +548,6 @@ class PluginRepository:
                 the same plugin
             EntityDeletedError: if the plugin file resource is deleted, or snapshot
                 creator user is deleted
-            UserNotInGroupError: if the snapshot creator user is not a member
-                of the group who owns the plugin file
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "plugin_file"
         """
@@ -492,6 +571,8 @@ class PluginRepository:
         self.session.add(plugin_file)
         return self._create_snapshot_with_files(plugin, files, plugin_file.creator)
 
+    @authorize(Action.READ, target=ResourceTarget("plugin_id"))
+    @authorize(Action.READ, target=ResourceTarget("plugin_file_id"))
     def get_one_file(
         self,
         plugin_id: int,
@@ -548,6 +629,7 @@ class PluginRepository:
         )
         return file
 
+    @authorize(Action.READ, target=ResourceTarget("plugin"))
     def get_by_filters_paged_files(
         self,
         plugin: Plugin | int,
@@ -616,6 +698,8 @@ class PluginRepository:
             unique_results=True,
         )
 
+    @authorize(Action.UPDATE, target=ResourceTarget("plugin"))
+    @authorize(Action.DELETE, target=ResourceTarget("file"))
     def delete_file(self, plugin: Plugin, file: PluginFile, creator: m.User) -> None:
         """
         Delete a plugin file and create a plugin snapshot with the remaining files.
@@ -643,6 +727,7 @@ class PluginRepository:
         utils.delete_resource(self.session, file, EntityType.PLUGIN_FILE)
         self._create_snapshot_with_files(plugin, files, creator)
 
+    @authorize(Action.DELETE, target=ResourceTarget("plugin"))
     def delete_files(self, plugin: Plugin, creator: m.User) -> None:
         """
         Delete all plugin files associated with a plugin.
@@ -662,6 +747,8 @@ class PluginRepository:
         if plugin.plugin_files and not plugin.resource.is_deleted:
             self._create_snapshot_with_files(plugin, [], creator)
 
+    @authorize(Action.READ, target=SnapshotTarget("plugin_snapshot_id"))
+    @authorize(Action.READ, target=SnapshotTarget("plugin_file_snapshot_id"))
     def get_one_plugin_plugin_file(
         self,
         plugin_snapshot_id: int,
@@ -695,10 +782,12 @@ class PluginRepository:
 
         return plugin_plugin_file
 
-    def get_one_task(self, task_id: int) -> m.PluginTask:
-        """Get a plugin task by task ID.
+    @authorize(Action.READ, target=ResourceTarget("file_id"))
+    def get_one_task(self, file_id: int, task_id: int) -> m.PluginTask:
+        """Get a task belonging to the authorized file resource.
 
         Args:
+            file_id: The owning plugin file resource ID.
             task_id: The task ID.
 
         Returns:
@@ -707,13 +796,53 @@ class PluginRepository:
         Raises:
             PluginTaskDoesNotExistError: If the PluginTask is not found.
         """
-        task = self.session.get(m.PluginTask, task_id)
+        with self.session.no_autoflush:
+            task = self.session.scalar(
+                sa.select(m.PluginTask)
+                .join(
+                    m.PluginFile,
+                    m.PluginTask.plugin_file_resource_snapshot_id
+                    == m.PluginFile.resource_snapshot_id,
+                )
+                .where(
+                    m.PluginTask.task_id == task_id, m.PluginFile.resource_id == file_id
+                )
+            )
 
         if task is None:
             raise PluginTaskDoesNotExistError(task_id=task_id)
 
         return task
 
+    @authorize(Action.READ, target=SnapshotTarget("plugin_snapshot_id"))
+    def get_one_plugin_task(
+        self, plugin_snapshot_id: int, task_id: int
+    ) -> m.PluginTask:
+        """Resolve a task through a plugin snapshot, then authorize its file."""
+        with self.session.no_autoflush:
+            file_id = self.session.scalar(
+                sa.select(m.PluginFile.resource_id)
+                .join(
+                    m.PluginTask,
+                    m.PluginTask.plugin_file_resource_snapshot_id
+                    == m.PluginFile.resource_snapshot_id,
+                )
+                .join(
+                    m.PluginPluginFile,
+                    m.PluginPluginFile.plugin_file_resource_snapshot_id
+                    == m.PluginFile.resource_snapshot_id,
+                )
+                .where(
+                    m.PluginTask.task_id == task_id,
+                    m.PluginPluginFile.plugin_resource_snapshot_id
+                    == plugin_snapshot_id,
+                )
+            )
+        if file_id is None:
+            raise PluginTaskDoesNotExistError(task_id=task_id)
+        return self.get_one_task(file_id, task_id)
+
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("plugin_file"))
     def add_plugin_tasks(
         self,
         function_tasks: list[dict[str, Any]],
@@ -766,6 +895,9 @@ class PluginRepository:
             self.session.add(artifact_task)
 
 
+validate_authorization_declarations(PluginRepository)
+
+
 def _file_belongs_to_plugin(
     plugin_id: int,
     deletion_policy: utils.DeletionPolicy = utils.DeletionPolicy.NOT_DELETED,
@@ -776,13 +908,13 @@ def _file_belongs_to_plugin(
     membership to the latest file snapshot after overlapping edits.
     Historical associations keep deleted files discoverable. EXISTS avoids
     duplicate rows when a file belongs to multiple snapshots of its plugin.
-    Use the plugin table directly to avoid correlating its inherited snapshot
-    table with the outer plugin-file query.
+    Alias the plugin mapper to avoid correlating its inherited snapshot table
+    with the outer plugin-file query while retaining ORM visibility criteria.
     """
-    parent = Plugin.__table__
+    parent = aliased(Plugin, flat=True)
     bound_file = PluginFile.__table__.alias("bound_plugin_file")
     parent_resource = aliased(m.Resource)
-    membership = parent.c.resource_snapshot_id == parent_resource.latest_snapshot_id
+    membership = parent.resource_snapshot_id == parent_resource.latest_snapshot_id
     if deletion_policy is not utils.DeletionPolicy.NOT_DELETED:
         child_resource = aliased(m.Resource)
         deleted = (
@@ -806,11 +938,11 @@ def _file_belongs_to_plugin(
         .join(
             parent,
             m.PluginPluginFile.plugin_resource_snapshot_id
-            == parent.c.resource_snapshot_id,
+            == parent.resource_snapshot_id,
         )
-        .join(parent_resource, parent.c.resource_id == parent_resource.resource_id)
+        .join(parent_resource, parent.resource_id == parent_resource.resource_id)
         .where(
-            parent.c.resource_id == plugin_id,
+            parent.resource_id == plugin_id,
             membership,
             bound_file.c.resource_id == PluginFile.resource_id,
         )

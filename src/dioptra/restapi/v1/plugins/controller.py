@@ -22,11 +22,11 @@ from typing import Any, cast
 import structlog
 from flask import request, send_file
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.routes import V1_PLUGIN_FILES_ROUTE, V1_PLUGINS_ROUTE
@@ -117,7 +117,7 @@ class PluginEndpoint(Resource):
         self._plugin_service = plugin_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=PluginGetQueryParameters, api=api)
     @responds(schema=PluginPageSchema, api=api)
     def get(self):
@@ -160,7 +160,7 @@ class PluginEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=PluginSchema, api=api)
     @responds(schema=PluginSchema, api=api)
     def post(self):
@@ -194,7 +194,7 @@ class PluginIdEndpoint(Resource):
         self._plugin_id_service = plugin_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=PluginSchema, api=api)
     def get(self, id: int):
         """Gets a Plugin resource."""
@@ -207,7 +207,7 @@ class PluginIdEndpoint(Resource):
         )
         return utils.build_plugin(plugin)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes a Plugin resource."""
@@ -219,7 +219,7 @@ class PluginIdEndpoint(Resource):
         )
         return self._plugin_id_service.delete(plugin_id=id, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=PluginMutableFieldsSchema, api=api)
     @responds(schema=PluginSchema, api=api)
     def put(self, id: int):
@@ -257,7 +257,7 @@ class PluginIdFilesEndpoint(Resource):
         self._plugin_id_file_service = plugin_id_file_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=PluginFileGetQueryParameters, api=api)
     @responds(schema=PluginFilePageSchema, api=api)
     def get(self, id: int):
@@ -303,7 +303,7 @@ class PluginIdFilesEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes all PluginFile resources associated with a Plugin resource."""
@@ -315,7 +315,7 @@ class PluginIdFilesEndpoint(Resource):
         )
         return self._plugin_id_file_service.delete(plugin_id=id, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=PluginFileSchema(exclude=["groupId"]), api=api)
     @responds(schema=PluginFileSchema, api=api)
     def post(self, id: int):
@@ -359,7 +359,7 @@ class PluginIdFileIdEndpoint(Resource):
         self._plugin_file_id_service = plugin_file_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=PluginFileSchema, api=api)
     def get(self, id: int, fileId: int):
         """Gets a PluginFile resource."""
@@ -375,7 +375,7 @@ class PluginIdFileIdEndpoint(Resource):
         )
         return utils.build_plugin_file(plugin_file)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int, fileId: int):
         """Deletes a PluginFile resource."""
@@ -387,7 +387,7 @@ class PluginIdFileIdEndpoint(Resource):
         )
         return self._plugin_file_id_service.delete(id, plugin_file_id=fileId, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=PluginFileMutableFieldsSchema, api=api)
     @responds(schema=PluginFileSchema, api=api)
     def put(self, id: int, fileId: int):
@@ -436,7 +436,7 @@ class PluginSnapshotIdFileBundleEndpoint(Resource):
         self._plugin_snapshot_id_service = plugin_snapshot_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=FileDownloadParametersSchema, api=api)
     def get(self, id: int, snapshotId: int):
         """Returns a file bundle containing all of the PluginFile resources for an

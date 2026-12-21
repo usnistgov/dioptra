@@ -23,11 +23,11 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.routes import V1_MODELS_ROUTE
 from dioptra.restapi.v1 import utils
@@ -84,7 +84,7 @@ class ModelEndpoint(Resource):
         self._model_service = model_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ModelGetQueryParameters, api=api)
     @responds(schema=ModelPageSchema, api=api)
     def get(self):
@@ -125,7 +125,7 @@ class ModelEndpoint(Resource):
             show_deleted=None,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=ModelSchema, api=api)
     @responds(schema=ModelSchema, api=api)
     def post(self):
@@ -158,7 +158,7 @@ class ModelIdEndpoint(Resource):
         self._model_id_service = model_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=ModelSchema, api=api)
     def get(self, id: int):
         """Gets a Model resource."""
@@ -171,7 +171,7 @@ class ModelIdEndpoint(Resource):
         )
         return utils.build_model(model)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes a Model resource."""
@@ -180,7 +180,7 @@ class ModelIdEndpoint(Resource):
         )
         return self._model_id_service.delete(model_id=id, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=ModelMutableFieldsSchema, api=api)
     @responds(schema=ModelSchema, api=api)
     def put(self, id: int):
@@ -219,7 +219,7 @@ class ModelIdVersionsEndpoint(Resource):
         self._model_id_versions_service = model_id_versions_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ModelVersionGetQueryParameters, api=api)
     @responds(schema=ModelVersionPageSchema, api=api)
     def get(self, id: int):
@@ -259,7 +259,7 @@ class ModelIdVersionsEndpoint(Resource):
             show_deleted=None,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=ModelVersionSchema, api=api)
     @responds(schema=ModelVersionSchema, api=api)
     def post(self, id: int):
@@ -298,7 +298,7 @@ class ModelIdVersionsNumberEndpoint(Resource):
         self._model_id_versions_number_service = model_id_versions_number_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=ModelVersionSchema, api=api)
     def get(self, id: int, versionNumber: int):
         """Gets a specific version of a model by version number."""
@@ -313,7 +313,7 @@ class ModelIdVersionsNumberEndpoint(Resource):
         )
         return utils.build_model_version(model)
 
-    @login_required
+    @authenticated
     @accepts(schema=ModelVersionMutableFieldsSchema, api=api)
     @responds(schema=ModelVersionSchema, api=api)
     def put(self, id: int, versionNumber: int):

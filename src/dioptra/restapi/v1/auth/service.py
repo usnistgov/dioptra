@@ -16,8 +16,6 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 """The server-side functions that perform auth endpoint operations."""
 
-import datetime
-import uuid
 from typing import Any
 
 import structlog
@@ -25,6 +23,7 @@ from flask_login import current_user, login_user, logout_user
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.authorizer import bind_authorizer
 from dioptra.restapi.db.repository.utils import DeletionPolicy
 from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
@@ -97,9 +96,10 @@ class AuthService(UnitOfWorkService):
             )
         except (UserDoesNotExistError, UserPasswordError) as error:
             raise UserAuthenticationError() from error
+        bind_authorizer(self._uow.session, user.user_id)
         login_user(user, remember=True)
         with self._uow():
-            user.last_login_on = datetime.datetime.now(tz=datetime.timezone.utc)
+            self._uow.user_repo.record_login(user)
         log.debug("Login successful", user_id=user.user_id)
         return {"status": "Login successful", "username": username}
 
@@ -118,8 +118,9 @@ class AuthService(UnitOfWorkService):
         username = current_user.username
 
         if everywhere:
+            bind_authorizer(self._uow.session, user_id)
             with self._uow():
-                current_user.alternative_id = uuid.uuid4()
+                self._uow.user_repo.revoke_sessions(current_user)
 
         logout_user()
         log.debug("Logout successful", user_id=user_id, everywhere=everywhere)

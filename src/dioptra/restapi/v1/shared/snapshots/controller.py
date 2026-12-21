@@ -23,12 +23,12 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import ClassAssistedBuilder, inject
 from marshmallow import Schema
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -90,7 +90,7 @@ def generate_resource_snapshots_endpoint(
             )
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @accepts(query_params_schema=ResourceGetQueryParameters, api=api)
         @responds(schema=page_schema, model_name=model_name, api=api)
         def get(self, id: int):
@@ -180,7 +180,7 @@ def generate_resource_snapshots_id_endpoint(
             )
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=response_schema, model_name=model_name, api=api)
         def get(self, id: int, snapshotId: int):
             """Gets a Snapshot for the resource by snapshot id."""
@@ -259,7 +259,7 @@ def generate_nested_resource_snapshots_endpoint(
             )
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @accepts(query_params_schema=ResourceGetQueryParameters, api=api)
         @responds(schema=page_schema, model_name=model_name, api=api)
         def get(self, id: int, **kwargs):
@@ -366,7 +366,7 @@ def generate_nested_resource_snapshots_id_endpoint(
             )
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=response_schema, model_name=model_name, api=api)
         def get(self, id: int, snapshotId: int, **kwargs):
             """Gets a Snapshot for the resource by snapshot id."""

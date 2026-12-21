@@ -35,6 +35,28 @@ from ..test_utils import assert_retrieving_resource_works
 # -- Assertions ------------------------------------------------------------------------
 
 
+def test_private_tag_authorization(queue_authorization_scenario):
+    scenario = queue_authorization_scenario
+    path = f"/api/v1/tags/{scenario.ids['private_tag']}"
+    assert scenario.client_for("outsider").get(path).status_code == HTTPStatus.NOT_FOUND
+    reader = scenario.client_for("reader")
+    assert reader.get(path).status_code == HTTPStatus.OK
+    assert reader.put(path, json={"name": "denied"}).status_code == HTTPStatus.FORBIDDEN
+    assert reader.delete(path).status_code == HTTPStatus.FORBIDDEN
+    owner = scenario.client_for("owner")
+    assert owner.put(path, json={"name": "updated"}).status_code == HTTPStatus.OK
+    assert owner.delete(path).status_code == HTTPStatus.OK
+
+
+@pytest.mark.parametrize("group", ["private", "public"])
+def test_authorized_tag_creation(queue_authorization_scenario, group):
+    scenario = queue_authorization_scenario
+    response = scenario.client_for("owner").post(
+        "/api/v1/tags/", json={"name": "new", "group": scenario.ids[group]}
+    )
+    assert response.status_code == HTTPStatus.OK, response.json
+
+
 def assert_tag_response_contents_matches_expectations(
     response: dict[str, Any], expected_contents: dict[str, Any]
 ) -> None:

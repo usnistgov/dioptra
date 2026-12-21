@@ -22,10 +22,11 @@ from typing import Any
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
+
+from dioptra.restapi.authorization.decorators import authenticated
 
 from .schema import LoginSchema, LogoutQueryParametersSchema, LogoutSchema
 from .service import AuthService
@@ -80,7 +81,7 @@ class LogoutResource(Resource):
         self._auth_service = auth_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=LogoutQueryParametersSchema, api=api)
     @responds(schema=LogoutSchema, api=api)
     def post(self) -> dict[str, Any]:

@@ -23,11 +23,11 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.schemas import IdStatusResponseSchema, ResourceUrlsPageSchema
@@ -60,7 +60,7 @@ class TagEndpoint(Resource):
         self._tag_service = tag_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=TagGetQueryParameters, api=api)
     @responds(schema=TagPageSchema, api=api)
     def get(self):
@@ -101,7 +101,7 @@ class TagEndpoint(Resource):
             show_deleted=None,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=TagSchema, api=api)
     @responds(schema=TagSchema, api=api)
     def post(self):
@@ -134,7 +134,7 @@ class TagIdEndpoint(Resource):
         self._tag_id_service = tag_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=TagSchema, api=api)
     def get(self, id: int):
         """Gets a Tag."""
@@ -147,7 +147,7 @@ class TagIdEndpoint(Resource):
         )
         return utils.build_tag(tag)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes a Tag."""
@@ -156,7 +156,7 @@ class TagIdEndpoint(Resource):
         )
         return self._tag_id_service.delete(tag_id=id, error_if_not_found=True, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=TagMutableFieldsSchema, api=api)
     @responds(schema=TagSchema, api=api)
     def put(self, id: int):
@@ -195,7 +195,7 @@ class TagIdResourceEndpoint(Resource):
         self._tag_id_resources_service = tag_id_resources_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=TagResourceQueryParameters, api=api)
     @responds(schema=ResourceUrlsPageSchema, api=api)
     def get(self, id: int):

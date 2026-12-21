@@ -32,6 +32,24 @@ from dioptra.client.client import DioptraClient
 from ..lib import asserts, helpers, routines
 from ..test_utils import assert_retrieving_resource_works, assert_searchable_field_works
 
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        routines.run_snapshot_visibility_tests,
+        routines.run_private_group_draft_authorization_tests,
+        routines.run_tag_relationship_authorization_tests,
+    ],
+)
+def test_model_repository_delegated_authorization(model_authorization_scenario, check):
+    check(model_authorization_scenario)
+
+
+@pytest.mark.parametrize("group", ["private", "public"])
+def test_model_authorized_crud(model_authorization_scenario, group):
+    routines.run_resource_authorized_crud_tests(model_authorization_scenario, group)
+
+
 # -- Assertions ------------------------------------------------------------------------
 
 

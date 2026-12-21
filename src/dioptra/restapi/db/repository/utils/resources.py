@@ -48,6 +48,7 @@ from dioptra.restapi.db.repository.utils.common import (
     get_resource_type,
 )
 from dioptra.restapi.db.repository.utils.search import construct_sql_query_filters
+from dioptra.restapi.db.repository.visibility import group_visibility
 from dioptra.restapi.v1.entity_types import EntityType
 
 # May be bound to a resource-type-specific ResourceSnapshot subclass,
@@ -162,6 +163,7 @@ def get_latest_snapshots(
         .join(m.Resource)
         .where(
             resource_id_check,
+            group_visibility(session, m.Resource.group_id),
             snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id,
         )
     )
@@ -204,6 +206,7 @@ def get_latest_snapshots_where(
         .join(m.Resource)
         .where(
             *where_clauses,
+            group_visibility(session, m.Resource.group_id),
             snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id,
         )
     )
@@ -474,8 +477,8 @@ def get_latest_child_snapshots(
     if isinstance(parent, (m.Resource, m.ResourceSnapshot)):
         child_resources = parent.children
     else:
-        stmt = sa.select(m.resource_dependencies_table.c.child_resource_id).where(
-            m.resource_dependencies_table.c.parent_resource_id == parent
+        stmt = sa.select(m.Resource.resource_id).where(
+            m.Resource.parents.any(m.Resource.resource_id == parent)
         )
         child_resources = session.scalars(stmt).all()
 
@@ -584,6 +587,7 @@ def get_snapshot_by_name(
             snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id,
             m.Resource.group_id == group_id,
             name_check,
+            group_visibility(session, m.Resource.group_id),
         )
     )
 
@@ -1122,7 +1126,10 @@ def get_by_filters_paged(
         sa.select(sa.func.count())
         .select_from(snap_class)
         .join(m.Resource)
-        .where(snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id)
+        .where(
+            snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id,
+            group_visibility(session, m.Resource.group_id),
+        )
     )
 
     if group_id is not None:
@@ -1147,7 +1154,10 @@ def get_by_filters_paged(
         page_stmt = (
             sa.select(snap_class)
             .join(m.Resource)
-            .where(snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id)
+            .where(
+                snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id,
+                group_visibility(session, m.Resource.group_id),
+            )
         )
 
         if group_id is not None:

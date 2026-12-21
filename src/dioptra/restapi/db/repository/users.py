@@ -18,12 +18,22 @@
 The user repository: data operations related to users
 """
 
+import datetime
 import uuid
 from collections.abc import Sequence
 from typing import Any, Final
 
 import sqlalchemy as sa
 
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    UserTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import Group, GroupManager, GroupMember, User, UserLock
 from dioptra.restapi.db.models.constants import UserLockTypes
 from dioptra.restapi.db.repository.groups import GroupRepository
@@ -54,6 +64,7 @@ class UserRepository:
     def __init__(self, session: CompatibleSession[S]):
         self.session = session
 
+    @authorize(Action.MANAGE_GROUP, target=GroupTarget("group"))
     def create(
         self,
         user: User,
@@ -105,6 +116,7 @@ class UserRepository:
 
         self.session.add(user)
 
+    @authorize(Action.DELETE_ACCOUNT, target=UserTarget("user"))
     def delete(self, user: User) -> None:
         """
         Soft-delete a user and retire groups left without an active owner.
@@ -159,7 +171,9 @@ class UserRepository:
                     self.session.delete(role)
             lock = UserLock(UserLockTypes.DELETE, user)
             self.session.add(lock)
+            self.session.flush()
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.AUTHENTICATED))
     def get(
         self, user_id: int, deletion_policy: DeletionPolicy = DeletionPolicy.NOT_DELETED
     ) -> User | None:
@@ -182,6 +196,7 @@ class UserRepository:
 
         return user
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.AUTHENTICATED))
     def get_one(
         self, user_id: int, deletion_policy: DeletionPolicy = DeletionPolicy.NOT_DELETED
     ) -> User:
@@ -221,6 +236,7 @@ class UserRepository:
         assert user is not None
         return user
 
+    @authorize(Action.AUTHENTICATE)
     def get_by_name(
         self,
         username: str,
@@ -246,6 +262,7 @@ class UserRepository:
 
         return user
 
+    @authorize(Action.AUTHENTICATE)
     def get_by_alternative_id(
         self,
         alternative_id: str | uuid.UUID,
@@ -269,6 +286,7 @@ class UserRepository:
 
         return user
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.AUTHENTICATED))
     def get_by_filters_paged(
         self,
         filters: list[dict],
@@ -321,6 +339,7 @@ class UserRepository:
 
         return users, current_count
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.AUTHENTICATED))
     def num_users(
         self, deletion_policy: DeletionPolicy = DeletionPolicy.NOT_DELETED
     ) -> int:
@@ -346,6 +365,7 @@ class UserRepository:
 
         return num_users
 
+    @authorize(Action.READ, target=GroupTarget("group"))
     def get_member_permissions(
         self, user: User | int, group: Group | int
     ) -> GroupMember | None:
@@ -374,6 +394,7 @@ class UserRepository:
 
         return membership
 
+    @authorize(Action.READ, target=GroupTarget("group"))
     def get_manager_permissions(
         self, user: User | int, group: Group | int
     ) -> GroupManager | None:
@@ -401,6 +422,30 @@ class UserRepository:
         manager = self.session.get(GroupManager, (user_id, group_id))
 
         return manager
+
+    @authorize(Action.UPDATE, target=UserTarget("user"))
+    def update_password(
+        self, user: User, password_hash: str, expires_on: datetime.datetime | None
+    ) -> None:
+        """Update the actor's password and expiry, invalidating existing sessions."""
+        assert_user_exists(self.session, user, DeletionPolicy.NOT_DELETED)
+        user.password = password_hash
+        user.alternative_id = uuid.uuid4()
+        user.last_modified_on = datetime.datetime.now(tz=datetime.timezone.utc)
+        user.password_expire_on = expires_on
+
+    @authorize(Action.UPDATE, target=UserTarget("user"))
+    def record_login(self, user: User) -> None:
+        """Record a successful login for the bound actor."""
+        user.last_login_on = datetime.datetime.now(tz=datetime.timezone.utc)
+
+    @authorize(Action.UPDATE, target=UserTarget("user"))
+    def revoke_sessions(self, user: User) -> None:
+        """Rotate the actor's alternative ID to invalidate login sessions."""
+        user.alternative_id = uuid.uuid4()
+
+
+validate_authorization_declarations(UserRepository)
 
 
 def _apply_deletion_policy(

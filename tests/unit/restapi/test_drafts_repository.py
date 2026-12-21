@@ -55,6 +55,7 @@ def call_draft_operation(repo, method, draft, **kwargs):
 @pytest.mark.parametrize("kwargs", [{}, {"creator": None}])
 def test_drafts_require_creator_before_database_access(method, kwargs):
     session = Mock()
+    session.info = {"trusted_setup": True}
     with pytest.raises(TypeError):
         call_draft_operation(DraftsRepository(session), method, 1, **kwargs)
     assert session.mock_calls == []

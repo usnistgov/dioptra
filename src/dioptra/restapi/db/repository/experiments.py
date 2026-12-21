@@ -22,6 +22,16 @@ from collections.abc import Iterable, Sequence
 from typing import Any, Final, overload
 
 import dioptra.restapi.db.repository.utils as utils
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    RelatedResourcesTarget,
+    ResourceTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import (
     EntryPoint,
     Experiment,
@@ -50,6 +60,7 @@ class ExperimentRepository:
     def __init__(self, session: utils.CompatibleSession[utils.S]):
         self.session = session
 
+    @authorize(Action.CREATE, target=GroupTarget("experiment"))
     def create(self, experiment: Experiment):
         """
         Create a new experiment resource.  This creates both the resource and
@@ -79,6 +90,7 @@ class ExperimentRepository:
 
         self.session.add(experiment)
 
+    @authorize(Action.UPDATE, target=ResourceTarget("experiment"))
     def create_snapshot(self, experiment: Experiment):
         """
         Create a new experiment snapshot.
@@ -124,6 +136,7 @@ class ExperimentRepository:
         deletion_policy: utils.DeletionPolicy,
     ) -> Sequence[Experiment]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         resource_ids: int | Iterable[int],
@@ -145,6 +158,7 @@ class ExperimentRepository:
             self.session, Experiment, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one(
         self,
         resource_id: int,
@@ -174,6 +188,7 @@ class ExperimentRepository:
             self.session, Experiment, resource_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_name(
         self,
         name: str,
@@ -202,6 +217,7 @@ class ExperimentRepository:
             self.session, Experiment, name, group, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("experiment"))
     def get_entrypoints(
         self,
         experiment: Experiment | int,
@@ -235,6 +251,9 @@ class ExperimentRepository:
             parent_resource_type=EntityType.EXPERIMENT,
         )
 
+    @authorize(
+        Action.UPDATE, target=RelatedResourcesTarget("experiment", "entrypoints")
+    )
     def create_entrypoints(
         self,
         experiment: Experiment,
@@ -258,6 +277,10 @@ class ExperimentRepository:
             self.session, EntryPoint, experiment, entrypoints
         )
 
+    @authorize(
+        Action.UPDATE,
+        target=RelatedResourcesTarget("experiment", "children", "entry_point", True),
+    )
     def set_entrypoints(
         self,
         experiment: Experiment | int,
@@ -291,6 +314,7 @@ class ExperimentRepository:
 
         return child_snaps
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("experiment", "children"))
     def add_entrypoints(
         self,
         experiment: Experiment | int,
@@ -320,6 +344,7 @@ class ExperimentRepository:
             parent_resource_type=EntityType.EXPERIMENT,
         )
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("experiment", "entrypoint"))
     def unlink_entrypoint(
         self,
         experiment: Experiment | int,
@@ -345,6 +370,12 @@ class ExperimentRepository:
             parent_resource_type=EntityType.EXPERIMENT,
         )
 
+    @authorize(
+        Action.UPDATE,
+        target=RelatedResourcesTarget(
+            "experiment", child_type="entry_point", replace=True
+        ),
+    )
     def unlink_entrypoints(
         self,
         experiment: Experiment | int,
@@ -367,6 +398,7 @@ class ExperimentRepository:
             parent_resource_type=EntityType.EXPERIMENT,
         )
 
+    @authorize(Action.DELETE, target=ResourceTarget("experiment"))
     def delete(self, experiment: Experiment | int) -> None:
         """
         Delete an experiment.  No-op if the experiment is already deleted.
@@ -381,6 +413,7 @@ class ExperimentRepository:
 
         utils.delete_resource(self.session, experiment, EntityType.EXPERIMENT)
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         group: Group | int | None,
@@ -432,3 +465,6 @@ class ExperimentRepository:
             descending,
             deletion_policy,
         )
+
+
+validate_authorization_declarations(ExperimentRepository)

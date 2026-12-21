@@ -16,7 +16,11 @@
 # https://creativecommons.org/licenses/by/4.0/legalcode
 
 
+import pytest
+
 from dioptra.restapi.db.models import Group, User
+
+pytestmark = pytest.mark.usefixtures("repository_validation")
 
 
 def test_uow_commit(uow):
@@ -68,3 +72,26 @@ def test_uow_contextmanager_rollback(uow):
     uow.commit()  # should do nothing due to previous rollback
     check_user = uow.user_repo.get_by_name("user2")
     assert not check_user
+
+
+def test_uow_does_not_commit_after_exception(uow, monkeypatch):
+    commits = []
+    monkeypatch.setattr(uow, "commit", lambda: commits.append(True))
+    with pytest.raises(RuntimeError):
+        with uow:
+            raise RuntimeError("denied")
+    assert commits == []
+
+
+def test_uow_rolls_back_failed_commit(uow, monkeypatch):
+    rollbacks = []
+
+    def fail():
+        raise RuntimeError("flush denied")
+
+    monkeypatch.setattr(uow, "commit", fail)
+    monkeypatch.setattr(uow, "rollback", lambda: rollbacks.append(True))
+    with pytest.raises(RuntimeError, match="flush denied"):
+        with uow:
+            pass
+    assert rollbacks == [True]

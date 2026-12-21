@@ -22,6 +22,7 @@ import os
 import tarfile
 import textwrap
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from hashlib import sha256
 from http import HTTPStatus
 from io import BytesIO
@@ -38,6 +39,7 @@ from flask.testing import FlaskClient
 from freezegun import freeze_time
 from mlflow.tracking import MlflowClient
 from pytest import MonkeyPatch
+from sqlalchemy import select
 
 from dioptra.client import (
     DioptraFile,
@@ -45,6 +47,10 @@ from dioptra.client import (
 )
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
+from dioptra.restapi.authorization.authorizer import bind_authorizer
+from dioptra.restapi.db import db, models
+from dioptra.restapi.db.repository.groups import GroupRepository
+from dioptra.restapi.db.repository.queues import QueueRepository
 from dioptra.restapi.routes import (
     V1_GROUPS_ROUTE,
     V1_PLUGIN_PARAMETER_TYPES_ROUTE,
@@ -55,16 +61,372 @@ from dioptra.restapi.v1.shared.io_file_service import IOFileService
 from dioptra.sdk.utilities.paths import set_cwd
 
 from ..lib import actions, helpers, mock_mlflow, mock_rq
+from ..lib.db import setup_ontology
+
+
+@pytest.fixture(autouse=True)
+def api_clock():
+    """Keep dated fixture credentials valid; expiry tests may override the clock."""
+    with freeze_time("Apr 2nd, 2025 12:00pm", auto_tick_seconds=1):
+        yield
+
+
+@pytest.fixture
+def authenticated_client(client, auth_account):
+    """The shared client after an explicit, successful credential login."""
+    return client
+
+
+@pytest.fixture
+def authorization_scenario_factory(app_factory):
+    """Build isolated authenticated scenarios for explicitly migrated resources.
+
+    ``seed_resource(session, user, group, name)`` returns a persisted-resource
+    snapshot after adding it through the resource's repository. The factory owns
+    schema setup, actors, group grants, tags, session cookies, and cleanup.
+    """
+    apps = []
+
+    def build(*, route, seed_resource, create_payload, update_payload):
+        app = app_factory("dev")
+        apps.append(app)
+        with app.app_context():
+            db.create_all()
+            setup_ontology(db.session())
+            owner = models.User("api_owner", "password")
+            outsider = models.User("api_outsider", "password")
+            reader = models.User("api_reader", "password")
+            writer = models.User("api_worker", "password")
+            groups = GroupRepository(db.session)
+            private = models.Group("private", owner, public=False)
+            public = models.Group("public", outsider, public=True)
+            reader_group = models.Group("reader", reader, public=True)
+            db.session.info["trusted_setup"] = True
+            for group in (private, public, reader_group):
+                groups.create(group)
+            db.session.info.pop("trusted_setup")
+            private.members.append(
+                models.GroupMember(
+                    user=reader,
+                    read=True,
+                    write=False,
+                    share_read=False,
+                    share_write=False,
+                )
+            )
+            private.members.append(models.GroupMember(True, True, False, False, writer))
+            db.session.commit()
+            ids = {
+                "private": private.group_id,
+                "public": public.group_id,
+            }
+            actor_ids = {"owner": owner.user_id, "outsider": outsider.user_id}
+            logins = {
+                name: user.get_id()
+                for name, user in (
+                    ("owner", owner),
+                    ("outsider", outsider),
+                    ("reader", reader),
+                    ("worker", writer),
+                )
+            }
+            db.session.remove()
+            # Only identities/private grants above need direct fixture setup.
+            # Resource and tag creation use fresh sessions with ordinary authority.
+            for actor, group_key, resource_key, name in (
+                ("owner", "private", "hidden", "secret"),
+                ("outsider", "public", "visible", "public"),
+            ):
+                bind_authorizer(db.session(), actor_ids[actor])
+                user = db.session.get(models.User, actor_ids[actor])
+                group = db.session.get(models.Group, ids[group_key])
+                resource = seed_resource(db.session, user, group, name)
+                tag = models.Tag(f"{group_key}_tag", group, user)
+                db.session.add(tag)
+                db.session.commit()
+                ids[resource_key] = resource.resource_id
+                ids[f"{group_key}_tag"] = tag.tag_id
+                if resource_key == "hidden":
+                    ids["snapshot"] = resource.resource_snapshot_id
+                db.session.remove()
+
+        def client_for(name):
+            client = app.test_client()
+            with client.session_transaction() as session:
+                session["_user_id"] = logins[name]
+                session["_fresh"] = True
+            return client
+
+        return helpers.ResourceAuthorizationScenario(
+            app=app,
+            route=route.rstrip("/"),
+            ids=ids,
+            client_for=client_for,
+            create_payload=create_payload,
+            update_payload=update_payload,
+        )
+
+    try:
+        yield build
+    finally:
+        for app in reversed(apps):
+            with app.app_context():
+                db.session.remove()
+                db.drop_all()
+
+
+@pytest.fixture
+def queue_authorization_scenario(authorization_scenario_factory):
+    """Opt queues into the shared authorization contract with valid queue data."""
+
+    def seed_resource(session, user, group, name):
+        queue = models.Queue(name, models.Resource("queue", group), user, name)
+        QueueRepository(session).create(queue)
+        return queue
+
+    return authorization_scenario_factory(
+        route="/api/v1/queues",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {
+            "name": name,
+            "description": "description",
+            "group": group_id,
+        },
+        update_payload={"name": "updated", "description": "updated"},
+    )
+
+
+@pytest.fixture
+def job_authorization_scenario(authorization_scenario_factory):
+    def seed_resource(session, user, group, name):
+        job = _seed_authorization_job(session, user, group, name)
+        session.add(
+            models.JobMetric(
+                "accuracy", 0.5, None, 0, datetime.now(timezone.utc), job.resource
+            )
+        )
+        session.add(models.JobLog("INFO", "worker", "private output", job.resource))
+        return job
+
+    return authorization_scenario_factory(
+        route="/api/v1/jobs",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {},
+        update_payload={},
+    )
+
+
+def _seed_authorization_job(session, user, group, name):
+    experiment = models.Experiment(
+        name, models.Resource("experiment", group), user, name
+    )
+    queue = models.Queue(name, models.Resource("queue", group), user, name)
+    entry = models.EntryPoint(
+        name,
+        models.Resource("entry_point", group),
+        user,
+        name,
+        "",
+        "",
+        [],
+        [],
+    )
+    job = models.Job(name, models.Resource("job", group), user, "24h", "queued")
+    job.entry_point_job = models.EntryPointJob(job.resource, entry, [], [])
+    job.experiment_job = models.ExperimentJob(job.resource, experiment)
+    job.queue_job = models.QueueJob(job.resource, queue)
+    session.add(job)
+    session.flush()
+    session.add(models.JobMlflowRun(job.resource_id, f"{job.resource_id:032x}"))
+    return job
+
+
+@pytest.fixture
+def artifact_authorization_scenario(authorization_scenario_factory):
+    jobs = {}
+
+    def register_fixture_output(session, user, group, name, job_id):
+        job = session.scalar(select(models.Job).where(models.Job.resource_id == job_id))
+        prefix = models.ArtifactStoragePrefix(f"0/{job.resource_id:032x}/artifacts")
+        artifact = models.Artifact(
+            name, models.Resource("artifact", group), user, False, 4
+        )
+        job.children.append(artifact.resource)
+        session.add(artifact)
+        session.flush()
+        session.add(prefix)
+        session.flush()
+        artifact.location = models.ArtifactLocation(
+            prefix.storage_prefix_id, f"{name}.txt"
+        )
+        session.flush()
+        jobs[group.group_id] = job.resource_id
+        return artifact
+
+    def seed_resource(session, user, group, name):
+        job = _seed_authorization_job(session, user, group, name)
+        session.flush()
+        return register_fixture_output(session, user, group, name, job.resource_id)
+
+    return authorization_scenario_factory(
+        route="/api/v1/artifacts",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {
+            "group": group_id,
+            "job": jobs[group_id],
+            "artifactPath": f"{name}.txt",
+            "description": name,
+        },
+        update_payload={"description": "updated"},
+    )
+
+
+@pytest.fixture
+def model_authorization_scenario(authorization_scenario_factory):
+    def seed_resource(session, user, group, name):
+        resource = models.MlModel(name, models.Resource("ml_model", group), user, name)
+        session.add(resource)
+        return resource
+
+    return authorization_scenario_factory(
+        route="/api/v1/models",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {
+            "name": name,
+            "description": "description",
+            "group": group_id,
+        },
+        update_payload={"name": "updated", "description": "updated"},
+    )
+
+
+@pytest.fixture
+def plugin_authorization_scenario(authorization_scenario_factory):
+    def seed_resource(session, user, group, name):
+        resource = models.Plugin(name, models.Resource("plugin", group), user, name)
+        session.add(resource)
+        return resource
+
+    return authorization_scenario_factory(
+        route="/api/v1/plugins",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {
+            "name": name,
+            "description": "description",
+            "group": group_id,
+        },
+        update_payload={"name": "updated", "description": "updated"},
+    )
+
+
+@pytest.fixture
+def type_authorization_scenario(authorization_scenario_factory):
+    def seed_resource(session, user, group, name):
+        resource = models.PluginTaskParameterType(
+            name, models.Resource("plugin_task_parameter_type", group), user, name, {}
+        )
+        session.add(resource)
+        return resource
+
+    return authorization_scenario_factory(
+        route="/api/v1/pluginParameterTypes",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {
+            "name": name,
+            "description": "description",
+            "group": group_id,
+            "structure": {},
+        },
+        update_payload={"name": "updated", "description": "updated", "structure": {}},
+    )
+
+
+@pytest.fixture
+def experiment_authorization_scenario(authorization_scenario_factory):
+    def seed_resource(session, user, group, name):
+        resource = models.Experiment(
+            name, models.Resource("experiment", group), user, name
+        )
+        session.add(resource)
+        return resource
+
+    return authorization_scenario_factory(
+        route="/api/v1/experiments",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {
+            "name": name,
+            "description": "description",
+            "group": group_id,
+        },
+        update_payload={"name": "updated", "description": "updated"},
+    )
+
+
+@pytest.fixture
+def entrypoint_authorization_scenario(authorization_scenario_factory):
+    plugins = {}
+    snapshots = {}
+    graph = "run:\n  noop: {}\n"
+
+    def seed_resource(session, user, group, name):
+        plugin = models.Plugin(name, models.Resource("plugin", group), user, name)
+        file = models.PluginFile(
+            name, models.Resource("plugin_file", group), user, "noop.py", ""
+        )
+        file.tasks.append(models.FunctionTask("noop", file, [], []))
+        plugin.plugin_plugin_files.append(models.PluginPluginFile(plugin, file))
+        session.add(plugin)
+        session.flush()
+        plugins[group.group_id] = plugin.resource_id
+        snapshots[group.group_id] = plugin.resource_snapshot_id
+        resource = models.EntryPoint(
+            name,
+            models.Resource("entry_point", group),
+            user,
+            name,
+            graph,
+            "",
+            [],
+            [],
+        )
+        resource.entry_point_plugins.append(models.EntryPointPlugin(resource, plugin))
+        session.add(resource)
+        return resource
+
+    scenario = authorization_scenario_factory(
+        route="/api/v1/entrypoints",
+        seed_resource=seed_resource,
+        create_payload=lambda group_id, name: {
+            "name": name,
+            "description": "description",
+            "group": group_id,
+            "taskGraph": graph,
+            "artifactGraph": "",
+            "parameters": [],
+            "artifactParameters": [],
+            "plugins": [plugins[group_id]],
+        },
+        update_payload=lambda group_id: {
+            "name": "updated",
+            "description": "updated",
+            "taskGraph": graph,
+            "artifactGraph": "",
+            "parameters": [],
+            "artifactParameters": [],
+            "pluginSnapshotIds": [snapshots[group_id]],
+            "artifactPluginSnapshotIds": [],
+        },
+    )
+    return scenario
 
 
 @pytest.fixture
 def draft_authorization(
-    client, auth_account, fake_data, db_session, flask_app, monkeypatch
+    client, auth_account, fake_data, db_session
 ) -> helpers.DraftAuthorizationContext:
     """Enforce authentication and add another member of the draft owner's group."""
     import dioptra.restapi.db.models as models
 
-    monkeypatch.setitem(flask_app.config, "LOGIN_DISABLED", False)
     shared = fake_data.account()
     db_session.add_all([shared.user, shared.group])
     group = db_session.get(models.Group, auth_account["default_group_id"])

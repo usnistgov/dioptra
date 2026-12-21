@@ -22,6 +22,16 @@ from collections.abc import Iterable, Sequence
 from typing import Any, Final, overload
 
 import dioptra.restapi.db.repository.utils as utils
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    RelatedResourcesTarget,
+    ResourceTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import (
     EntryPoint,
     EntryPointArtifactPlugin,
@@ -33,6 +43,7 @@ from dioptra.restapi.db.models import (
     Resource,
     Tag,
 )
+from dioptra.restapi.db.repository.plugins import PluginRepository
 from dioptra.restapi.errors import EntityRelationshipDoesNotExistError
 from dioptra.restapi.v1.entity_types import EntityType
 
@@ -57,6 +68,7 @@ class EntrypointRepository:
     def __init__(self, session: utils.CompatibleSession[utils.S]):
         self.session = session
 
+    @authorize(Action.CREATE, target=GroupTarget("entrypoint"))
     def create(self, entrypoint: EntryPoint):
         """
         Create a new entrypoint resource.  This creates both the resource and
@@ -86,6 +98,7 @@ class EntrypointRepository:
 
         self.session.add(entrypoint)
 
+    @authorize(Action.UPDATE, target=ResourceTarget("entrypoint"))
     def create_snapshot(self, entrypoint: EntryPoint):
         """
         Create a new entrypoint snapshot.
@@ -131,6 +144,7 @@ class EntrypointRepository:
         deletion_policy: utils.DeletionPolicy,
     ) -> Sequence[EntryPoint]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         resource_ids: int | Iterable[int],
@@ -152,6 +166,7 @@ class EntrypointRepository:
             self.session, EntryPoint, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_exact(
         self,
         resource_ids: Sequence[int],
@@ -180,6 +195,7 @@ class EntrypointRepository:
             self.session, EntryPoint, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one(
         self,
         resource_id: int,
@@ -209,6 +225,7 @@ class EntrypointRepository:
             self.session, EntryPoint, resource_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one_snapshot(
         self,
         resource_id: int,
@@ -240,6 +257,7 @@ class EntrypointRepository:
             self.session, EntryPoint, resource_id, snapshot_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_name(
         self,
         name: str,
@@ -268,6 +286,7 @@ class EntrypointRepository:
             self.session, EntryPoint, name, group, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("entrypoint"))
     def get_queues(
         self,
         entrypoint: EntryPoint | int,
@@ -299,6 +318,7 @@ class EntrypointRepository:
             parent_resource_type=EntityType.ENTRY_POINT,
         )
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "queues"))
     def create_queues(
         self,
         entrypoint: EntryPoint,
@@ -320,6 +340,7 @@ class EntrypointRepository:
         """
         return utils.create_resource_children(self.session, Queue, entrypoint, queues)
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "queues"))
     def add_queues(
         self,
         entrypoint: EntryPoint | int,
@@ -349,6 +370,10 @@ class EntrypointRepository:
         )
         return [snap for snap in snaps if isinstance(snap, Queue)]
 
+    @authorize(
+        Action.UPDATE,
+        target=RelatedResourcesTarget("entrypoint", "queues", "queue", True),
+    )
     def set_queues(
         self,
         entrypoint: EntryPoint | int,
@@ -379,6 +404,7 @@ class EntrypointRepository:
             parent_resource_type=EntityType.ENTRY_POINT,
         )
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "queue"))
     def unlink_queue(
         self,
         entrypoint: EntryPoint | int,
@@ -404,6 +430,10 @@ class EntrypointRepository:
             parent_resource_type=EntityType.ENTRY_POINT,
         )
 
+    @authorize(
+        Action.UPDATE,
+        target=RelatedResourcesTarget("entrypoint", child_type="queue", replace=True),
+    )
     def unlink_queues(
         self,
         entrypoint: EntryPoint | int,
@@ -426,6 +456,7 @@ class EntrypointRepository:
             parent_resource_type=EntityType.ENTRY_POINT,
         )
 
+    @authorize(Action.READ, target=ResourceTarget("entrypoint_id"))
     def get_plugin_files(
         self,
         entrypoint_id: int,
@@ -457,12 +488,14 @@ class EntrypointRepository:
             deletion_policy,
         )
 
-        return [
-            plugin_plugin_file
-            for entry_point_plugin in entrypoint.entry_point_plugins
-            for plugin_plugin_file in entry_point_plugin.plugin.plugin_plugin_files
-        ]
+        return PluginRepository(self.session).get_files_for_snapshots(
+            [
+                link.plugin_resource_snapshot_id
+                for link in entrypoint.entry_point_plugins
+            ]
+        )
 
+    @authorize(Action.READ, target=ResourceTarget("entrypoint_id"))
     def get_artifact_plugin_files(
         self,
         entrypoint_id: int,
@@ -494,12 +527,15 @@ class EntrypointRepository:
             deletion_policy,
         )
 
-        return [
-            plugin_plugin_file
-            for artifact_plugin in entrypoint.entry_point_artifact_plugins
-            for plugin_plugin_file in artifact_plugin.plugin.plugin_plugin_files
-        ]
+        return PluginRepository(self.session).get_files_for_snapshots(
+            [
+                link.plugin_resource_snapshot_id
+                for link in entrypoint.entry_point_artifact_plugins
+            ]
+        )
 
+    @authorize(Action.READ, target=ResourceTarget("entrypoint_id"))
+    @authorize(Action.READ, target=ResourceTarget("plugin_id"))
     def get_one_entrypoint_plugin(
         self,
         entrypoint_id: int,
@@ -519,6 +555,8 @@ class EntrypointRepository:
             plugin_id=plugin_id,
         )
 
+    @authorize(Action.READ, target=ResourceTarget("entrypoint_id"))
+    @authorize(Action.READ, target=ResourceTarget("artifact_plugin_id"))
     def get_one_entrypoint_artifact_plugin(
         self,
         entrypoint_id: int,
@@ -538,6 +576,7 @@ class EntrypointRepository:
             artifact_plugin_id=artifact_plugin_id,
         )
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "plugins"))
     def create_entrypoint_plugins(
         self,
         entrypoint: EntryPoint,
@@ -547,10 +586,10 @@ class EntrypointRepository:
         plugin_snaps = utils.get_exact_latest_snapshots(
             self.session, Plugin, plugins, utils.DeletionPolicy.NOT_DELETED
         )
-        for plugin in plugin_snaps:
-            self._append_entrypoint_plugin(entrypoint, plugin)
+        self.associate_plugin_snapshots(entrypoint, plugins=plugin_snaps)
         return plugin_snaps
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "plugins"))
     def create_entrypoint_artifact_plugins(
         self,
         entrypoint: EntryPoint,
@@ -560,78 +599,24 @@ class EntrypointRepository:
         plugin_snaps = utils.get_exact_latest_snapshots(
             self.session, Plugin, plugins, utils.DeletionPolicy.NOT_DELETED
         )
-        for plugin in plugin_snaps:
-            self._append_entrypoint_artifact_plugin(entrypoint, plugin)
+        self.associate_plugin_snapshots(entrypoint, artifact_plugins=plugin_snaps)
         return plugin_snaps
 
-    def set_entrypoint_plugins(
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "plugins"))
+    @authorize(
+        Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "artifact_plugins")
+    )
+    def associate_plugin_snapshots(
         self,
-        entrypoint: EntryPoint | int,
-        plugins: Iterable[Plugin | Resource | int],
-        artifact_plugins: Iterable[Plugin | Resource | int],
-    ) -> tuple[Sequence[Plugin], Sequence[Plugin]]:
-        """Set task and artifact plugin associations for an entrypoint snapshot."""
-        entrypoint = self.get_one(entrypoint, utils.DeletionPolicy.NOT_DELETED)
-        plugin_snaps = utils.get_exact_latest_snapshots(
-            self.session, Plugin, plugins, utils.DeletionPolicy.NOT_DELETED
-        )
-        artifact_plugin_snaps = utils.get_exact_latest_snapshots(
-            self.session, Plugin, artifact_plugins, utils.DeletionPolicy.NOT_DELETED
-        )
-
-        entrypoint.entry_point_plugins = []
-        entrypoint.entry_point_artifact_plugins = []
-        for plugin in plugin_snaps:
+        entrypoint: EntryPoint,
+        plugins: Sequence[Plugin] = (),
+        artifact_plugins: Sequence[Plugin] = (),
+    ) -> None:
+        """Authorize all bindings before attaching the exact selected snapshots."""
+        for plugin in plugins:
             self._append_entrypoint_plugin(entrypoint, plugin)
-
-        for plugin in artifact_plugin_snaps:
+        for plugin in artifact_plugins:
             self._append_entrypoint_artifact_plugin(entrypoint, plugin)
-
-        return plugin_snaps, artifact_plugin_snaps
-
-    def copy_entrypoint_plugins(
-        self,
-        source_entrypoint: EntryPoint,
-        target_entrypoint: EntryPoint,
-        exclude_plugin_ids: set[int] | None = None,
-    ) -> Sequence[Plugin]:
-        """Copy task plugin bindings, rejecting deleted plugins unless excluded."""
-        exclude_plugin_ids = exclude_plugin_ids or set()
-        plugins = [
-            entrypoint_plugin.plugin
-            for entrypoint_plugin in source_entrypoint.entry_point_plugins
-            if entrypoint_plugin.plugin.resource_id not in exclude_plugin_ids
-        ]
-
-        utils.assert_resources_exist(
-            self.session, plugins, utils.DeletionPolicy.NOT_DELETED
-        )
-        for plugin in plugins:
-            self._append_entrypoint_plugin(target_entrypoint, plugin)
-
-        return _unique_plugins(plugins)
-
-    def copy_entrypoint_artifact_plugins(
-        self,
-        source_entrypoint: EntryPoint,
-        target_entrypoint: EntryPoint,
-        exclude_plugin_ids: set[int] | None = None,
-    ) -> Sequence[Plugin]:
-        """Copy artifact plugin bindings, rejecting deleted plugins unless excluded."""
-        exclude_plugin_ids = exclude_plugin_ids or set()
-        plugins = [
-            artifact_plugin.plugin
-            for artifact_plugin in source_entrypoint.entry_point_artifact_plugins
-            if artifact_plugin.plugin.resource_id not in exclude_plugin_ids
-        ]
-
-        utils.assert_resources_exist(
-            self.session, plugins, utils.DeletionPolicy.NOT_DELETED
-        )
-        for plugin in plugins:
-            self._append_entrypoint_artifact_plugin(target_entrypoint, plugin)
-
-        return _unique_plugins(plugins)
 
     def _append_entrypoint_plugin(self, entrypoint: EntryPoint, plugin: Plugin) -> None:
         entrypoint_plugin = EntryPointPlugin(entry_point=entrypoint, plugin=plugin)
@@ -649,6 +634,80 @@ class EntrypointRepository:
             entrypoint.entry_point_artifact_plugins.append(artifact_plugin)
         self.session.add(artifact_plugin)
 
+    @authorize(Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "plugins"))
+    @authorize(
+        Action.UPDATE, target=RelatedResourcesTarget("entrypoint", "artifact_plugins")
+    )
+    def set_entrypoint_plugins(
+        self,
+        entrypoint: EntryPoint | int,
+        plugins: Iterable[Plugin | Resource | int],
+        artifact_plugins: Iterable[Plugin | Resource | int],
+    ) -> tuple[Sequence[Plugin], Sequence[Plugin]]:
+        """Set task and artifact plugin associations for an entrypoint snapshot."""
+        entrypoint = self.get_one(entrypoint, utils.DeletionPolicy.NOT_DELETED)
+        plugin_snaps = utils.get_exact_latest_snapshots(
+            self.session, Plugin, plugins, utils.DeletionPolicy.NOT_DELETED
+        )
+        artifact_plugin_snaps = utils.get_exact_latest_snapshots(
+            self.session, Plugin, artifact_plugins, utils.DeletionPolicy.NOT_DELETED
+        )
+
+        entrypoint.entry_point_plugins = []
+        entrypoint.entry_point_artifact_plugins = []
+        self.associate_plugin_snapshots(
+            entrypoint, plugins=plugin_snaps, artifact_plugins=artifact_plugin_snaps
+        )
+
+        return plugin_snaps, artifact_plugin_snaps
+
+    @authorize(Action.READ, target=ResourceTarget("source_entrypoint"))
+    @authorize(Action.UPDATE, target=ResourceTarget("target_entrypoint"))
+    def copy_entrypoint_plugins(
+        self,
+        source_entrypoint: EntryPoint,
+        target_entrypoint: EntryPoint,
+        exclude_plugin_ids: set[int] | None = None,
+    ) -> Sequence[Plugin]:
+        """Copy task plugin relationships from one entrypoint snapshot to another."""
+        exclude_plugin_ids = exclude_plugin_ids or set()
+        plugins = [
+            entrypoint_plugin.plugin
+            for entrypoint_plugin in source_entrypoint.entry_point_plugins
+            if entrypoint_plugin.plugin.resource_id not in exclude_plugin_ids
+        ]
+
+        utils.assert_resources_exist(
+            self.session, plugins, utils.DeletionPolicy.NOT_DELETED
+        )
+        self.associate_plugin_snapshots(target_entrypoint, plugins=plugins)
+
+        return _unique_plugins(plugins)
+
+    @authorize(Action.READ, target=ResourceTarget("source_entrypoint"))
+    @authorize(Action.UPDATE, target=ResourceTarget("target_entrypoint"))
+    def copy_entrypoint_artifact_plugins(
+        self,
+        source_entrypoint: EntryPoint,
+        target_entrypoint: EntryPoint,
+        exclude_plugin_ids: set[int] | None = None,
+    ) -> Sequence[Plugin]:
+        """Copy artifact plugin relationships from one entrypoint snapshot to another."""
+        exclude_plugin_ids = exclude_plugin_ids or set()
+        plugins = [
+            artifact_plugin.plugin
+            for artifact_plugin in source_entrypoint.entry_point_artifact_plugins
+            if artifact_plugin.plugin.resource_id not in exclude_plugin_ids
+        ]
+
+        utils.assert_resources_exist(
+            self.session, plugins, utils.DeletionPolicy.NOT_DELETED
+        )
+        self.associate_plugin_snapshots(target_entrypoint, artifact_plugins=plugins)
+
+        return _unique_plugins(plugins)
+
+    @authorize(Action.DELETE, target=ResourceTarget("entrypoint"))
     def delete(self, entrypoint: EntryPoint | int) -> None:
         """
         Delete an entrypoint.  No-op if the entrypoint is already deleted.
@@ -663,6 +722,7 @@ class EntrypointRepository:
 
         utils.delete_resource(self.session, entrypoint, EntityType.ENTRY_POINT)
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         group: Group | int | None,
@@ -718,3 +778,6 @@ class EntrypointRepository:
 
 def _unique_plugins(plugins: Iterable[Plugin]) -> list[Plugin]:
     return list({plugin.resource_id: plugin for plugin in plugins}.values())
+
+
+validate_authorization_declarations(EntrypointRepository)

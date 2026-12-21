@@ -322,7 +322,7 @@ class TestJobCreate:
         )
 
         user2 = models.User("user2", "pass2", "user2@example.org")
-        group2 = models.Group("group2", user2)
+        group2 = models.Group("group2", user2, public=False)
         db_session.add(group2)
         db_session.commit()
 
@@ -1299,7 +1299,7 @@ class TestJobAssertResourcesRegistered:
 class TestJobMetrics:
     """Tests for JobRepository metrics methods"""
 
-    def test_add_metric(
+    def test_set_metric(
         self, db_session: DBSession, account, job_repo, experiment_with_dependencies
     ):
         experiment, entry_point, queue = experiment_with_dependencies
@@ -1313,15 +1313,14 @@ class TestJobMetrics:
         job_repo.create(job)
         db_session.commit()
 
-        metric = models.JobMetric(
+        job_repo.set_metric(
+            job_id=job.resource_id,
             name="accuracy",
             value=0.95,
             special_value=None,
             step=1,
             timestamp=datetime.datetime.now(tz=datetime.timezone.utc),
-            job_resource=job.resource,
         )
-        job_repo.add_metric(metric)
         db_session.commit()
 
         result = job_repo.get_latest_metrics(job.resource_id)

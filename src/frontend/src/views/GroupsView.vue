@@ -4,12 +4,6 @@
     resourceType="group"
     subtitle="Controls access to shared resources"
   />
-  <q-banner
-    rounded
-    class="bg-orange-2 text-dark q-mt-md"
-  >
-    Warning: All users can read and write resources in every group as permissions are not yet implemented.
-  </q-banner>
   <TableComponent
     ref="tableRef"
     v-model:selected="selected"

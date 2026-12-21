@@ -38,6 +38,8 @@ from dioptra.restapi.errors import (
 )
 from dioptra.restapi.v1.entity_types import EntityType
 
+pytestmark = pytest.mark.usefixtures("repository_validation")
+
 _STATUS_COMBOS = list(
     itertools.chain.from_iterable(
         itertools.combinations(utils.ExistenceResult, n)
@@ -551,6 +553,27 @@ def test_resource_exists(db_session, fake_data, account):
 
     result = utils.resource_exists(db_session, queue)
     assert result is utils.ExistenceResult.EXISTS
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_readonly_resource_exists(db_session, fake_data, account, deleted):
+    queue = fake_data.queue(account.user, account.group)
+    db_session.add(queue)
+    db_session.add(models.ResourceLock(resource_lock_types.READONLY, queue.resource))
+    if deleted:
+        db_session.add(models.ResourceLock(resource_lock_types.DELETE, queue.resource))
+    db_session.commit()
+
+    expected = (
+        utils.ExistenceResult.DELETED if deleted else utils.ExistenceResult.EXISTS
+    )
+    assert utils.resource_exists(db_session, queue.resource_id) is expected
+    assert utils.resources_exist(db_session, [queue.resource_id]) == {
+        queue.resource_id: expected
+    }
+    if not deleted:
+        with pytest.raises(ReadOnlyLockError):
+            utils.delete_resource(db_session, queue.resource_id, EntityType.QUEUE)
 
 
 def test_resource_exists_with_type(db_session, fake_data, account):

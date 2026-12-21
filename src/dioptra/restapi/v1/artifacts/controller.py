@@ -28,12 +28,12 @@ from urllib.parse import unquote
 import structlog
 from flask import Response, request, send_file
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 from werkzeug.wsgi import ClosingIterator
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.artifacts import ArtifactRepository
 from dioptra.restapi.errors import QueryParameterValidationError
@@ -83,7 +83,7 @@ class ArtifactEndpoint(Resource):
         self._artifact_service = artifact_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ArtifactGetQueryParameters, api=api)
     @responds(schema=ArtifactPageSchema, api=api)
     def get(self):
@@ -128,7 +128,7 @@ class ArtifactEndpoint(Resource):
             show_deleted=None,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=ArtifactSchema, api=api)
     @responds(schema=ArtifactSchema, api=api)
     def post(self):
@@ -168,7 +168,7 @@ class ArtifactIdEndpoint(Resource):
         self._artifact_id_service = artifact_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=ArtifactSchema, api=api)
     def get(self, id: int):
         """Gets an Artifact resource."""
@@ -182,7 +182,7 @@ class ArtifactIdEndpoint(Resource):
         artifact = self._artifact_id_service.get(id, log=log)
         return utils.build_artifact(artifact)
 
-    @login_required
+    @authenticated
     @accepts(schema=ArtifactMutableFieldsSchema, api=api)
     @responds(schema=ArtifactSchema, api=api)
     def put(self, id: int):
@@ -219,7 +219,7 @@ class ArtifactIdFilesEndpoint(Resource):
         self._artifact_id_service = artifact_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=ArtifactFileSchema(many=True), api=api)
     def get(self, id: int):
         """Gets a list of all files associated with an Artifact resource."""
@@ -259,7 +259,7 @@ class ArtifactIdContentsEndpoint(Resource):
         self._job_run_store = job_run_store
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ArtifactContentsGetQueryParameters, api=api)
     @responds(schema=ArtifactFileSchema(many=True), api=api)
     def get(self, id: int):
@@ -308,7 +308,7 @@ class ArtifactSnapshotIdContentsEndpoint(Resource):
         self._job_run_store = job_run_store
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ArtifactContentsGetQueryParameters, api=api)
     @responds(schema=ArtifactFileSchema(many=True), api=api)
     def get(self, id: int, snapshotId: int):

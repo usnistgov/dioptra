@@ -20,13 +20,11 @@ from typing import Any, Type
 
 import structlog
 from injector import inject
-from sqlalchemy import func, select
 from structlog.stdlib import BoundLogger
 
-from dioptra.restapi.db import db, models
-from dioptra.restapi.errors import BackendDatabaseError, EntityDoesNotExistError
+from dioptra.restapi.db import models
+from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.v1.entity_types import EntityType
-from dioptra.restapi.v1.shared.search_parser import construct_sql_query_filters
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
@@ -38,6 +36,7 @@ class ResourceSnapshotsService(object):
         resource_model: Type[models.ResourceSnapshot],
         resource_type: EntityType,
         searchable_fields: dict[str, Any],
+        unit_of_work: UnitOfWork,
     ) -> None:
         """Initialize the draft service.
 
@@ -49,6 +48,7 @@ class ResourceSnapshotsService(object):
         self.resource_model = resource_model
         self._resource_type = resource_type
         self._searchable_fields = searchable_fields
+        self._uow = unit_of_work
 
     def get(
         self,
@@ -80,62 +80,22 @@ class ResourceSnapshotsService(object):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug("Get resource snapshots by id", resource_id=resource_id)
 
-        stmt = select(models.Resource).filter_by(
-            resource_id=resource_id, resource_type=self._resource_type.db_table_name
+        result = self._uow.snapshot_repo.get_by_filters_paged(
+            resource_id,
+            self.resource_model,
+            self._resource_type,
+            self._searchable_fields,
+            search_string,
+            page_index,
+            page_length,
+            error_if_not_found,
         )
-        resource = db.session.scalars(stmt).first()
-
-        if resource is None:
-            if error_if_not_found:
-                raise EntityDoesNotExistError(
-                    self._resource_type,
-                    resource_id=resource_id,
-                )
-
+        if result is None:
             return None
-
-        filters = []
-
-        if search_string:
-            filters.append(
-                construct_sql_query_filters(search_string, self._searchable_fields)
-            )
-
-        stmt = (
-            select(func.count(self.resource_model.resource_id))  # type: ignore
-            .join(models.Resource)
-            .where(
-                *filters,
-                models.Resource.resource_id == resource_id,
-            )
-        )
-        total_num_snapshots = db.session.scalars(stmt).unique().first()
-
-        if total_num_snapshots is None:
-            log.error(
-                "The database query returned a None when counting the number of "
-                "snapshots when it should return a number.",
-                sql=str(stmt),
-            )
-            raise BackendDatabaseError
-
-        if total_num_snapshots == 0:
-            return [], total_num_snapshots
-
-        stmt = (
-            select(self.resource_model)
-            .join(models.Resource)
-            .where(
-                *filters,
-                models.Resource.resource_id == resource_id,
-            )
-            .order_by(self.resource_model.created_on)
-            .offset(page_index)
-            .limit(page_length)
-        )
+        rows, total_num_snapshots = result
         snapshots = [
             {self._resource_type.db_table_name: snapshot, "has_draft": None}
-            for snapshot in db.session.scalars(stmt).unique()
+            for snapshot in rows
         ]
 
         return snapshots, total_num_snapshots
@@ -147,6 +107,7 @@ class ResourceSnapshotsIdService(object):
         self,
         resource_model: Type[models.ResourceSnapshot],
         resource_type: EntityType,
+        unit_of_work: UnitOfWork,
     ) -> None:
         """Initialize the draft service.
 
@@ -156,6 +117,7 @@ class ResourceSnapshotsIdService(object):
         """
         self.resource_model = resource_model
         self._resource_type = resource_type
+        self._uow = unit_of_work
 
     def get(
         self,
@@ -182,37 +144,14 @@ class ResourceSnapshotsIdService(object):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
         log.debug("Get resource snapshot by id", resource_id=resource_id)
 
-        stmt = select(models.Resource).filter_by(
-            resource_id=resource_id, resource_type=self._resource_type.db_table_name
+        snapshot = self._uow.snapshot_repo.get_one(
+            resource_id,
+            snapshot_id,
+            self.resource_model,
+            self._resource_type,
+            error_if_not_found,
         )
-        resource = db.session.scalars(stmt).first()
-
-        if resource is None:
-            if error_if_not_found:
-                raise EntityDoesNotExistError(
-                    self._resource_type,
-                    resource_id=resource_id,
-                )
-
-            return None
-
-        stmt = (
-            select(self.resource_model)
-            .join(models.Resource)
-            .where(
-                models.ResourceSnapshot.resource_snapshot_id == snapshot_id,
-                models.Resource.resource_id == resource_id,
-            )
-        )
-        snapshot = db.session.scalars(stmt).first()
-
         if snapshot is None:
-            if error_if_not_found:
-                raise EntityDoesNotExistError(
-                    self._resource_type,
-                    snapshot_id=snapshot_id,
-                )
-
             return None
 
         return {self._resource_type.db_table_name: snapshot, "has_draft": None}

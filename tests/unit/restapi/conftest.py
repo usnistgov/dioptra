@@ -25,7 +25,7 @@ from typing import Any, BinaryIO, List
 import pytest
 import sqlalchemy
 from faker import Faker
-from flask import Flask
+from flask import Flask, g
 from flask.testing import FlaskClient
 from injector import Binder, Injector
 from mlflow.tracking import set_tracking_uri
@@ -152,8 +152,11 @@ def db_session(flask_app: Flask) -> DBSession:
         with DBSession() as session:
             old = restapi_db.session
             restapi_db.session = session
-            yield session
-            restapi_db.session = old
+
+            try:
+                yield session
+            finally:
+                restapi_db.session = old
 
         transaction.rollback()
         connection.close()
@@ -179,8 +182,7 @@ def app_factory(
     """Build API applications with shared test dependencies and explicit mode/overrides.
 
     The caller owns database setup and teardown. Authentication remains enabled
-    unless LOGIN_DISABLED is explicitly requested, allowing cookie tests to use
-    the same construction as the ordinary login-disabled API fixtures.
+    unless LOGIN_DISABLED is explicitly requested by a configuration-specific test.
     """
     from dioptra.restapi import create_app
 
@@ -197,6 +199,7 @@ def app_factory(
         settings = {
             "SECRET_KEY_FILE": signing_key_file,
             "TESTING": True,
+            "LOGIN_DISABLED": False,
             "SESSION_PROTECTION": None,
             "SQLALCHEMY_DATABASE_URI": "sqlite://",
             "MLFLOW_TRACKING_URI": "file:///unused-fixture-mlruns",
@@ -212,16 +215,14 @@ def app_factory(
                 artifact_base_uri=settings["DIOPTRA_ARTIFACT_BASE_URI"],
             ),
         )
-        return create_app(
-            mode, injector=injector, overrides=settings
-        )
+        return create_app(mode, injector=injector, overrides=settings)
 
     return build
 
 
 @pytest.fixture(scope="session")
 def flask_app(app_factory) -> Iterator[Flask]:
-    app = app_factory("dev", LOGIN_DISABLED=True)
+    app = app_factory("dev")
 
     with app.app_context():
         # sqlite specific fix, see:
@@ -249,13 +250,83 @@ def flask_app(app_factory) -> Iterator[Flask]:
 
 @pytest.fixture(scope="function")
 def client(flask_app: Flask, db_session: DBSession) -> FlaskClient:
-    with flask_app.test_client() as client:
-        yield client
+    # Each API request gets a fresh identity map while retaining the fixture's
+    # outer rollback transaction. Client identity is established by explicit login.
+    request_sessions = []
+    original_session = restapi_db.session
+
+    def open_request_session():
+        session = DBSession(
+            bind=db_session.connection(), join_transaction_mode="create_savepoint"
+        )
+        request_sessions.append(session)
+        restapi_db.session = session
+        g.pop("_login_user", None)
+
+    def close_request_session(error):
+        if request_sessions:
+            request_sessions.pop().close()
+            restapi_db.session = request_sessions[-1] if request_sessions else original_session
+            # Release the fixture savepoint around the completed request, just
+            # as legacy services commit it. Later unrelated service rollbacks
+            # must not undo earlier successful requests.
+            if not request_sessions:
+                db_session.commit()
+            g.pop("_login_user", None)
+
+    before = flask_app.before_request_funcs.setdefault(None, [])
+    teardown = flask_app.teardown_request_funcs.setdefault(None, [])
+    before.insert(0, open_request_session)
+    # Close last so endpoint teardown handlers can still use the request session.
+    teardown.insert(0, close_request_session)
+    try:
+        with flask_app.test_client() as client:
+            yield client
+    finally:
+        before.remove(open_request_session)
+        teardown.remove(close_request_session)
+        restapi_db.session = original_session
 
 
 @pytest.fixture
 def dioptra_client(client: FlaskClient) -> DioptraClient[DioptraResponseProtocol]:
     return DioptraClient[DioptraResponseProtocol](DioptraFlaskClientSession(client))
+
+
+@pytest.fixture
+def anonymous_client(client, flask_app):
+    """A separate cookie jar for intentionally unauthenticated requests."""
+    return flask_app.test_client()
+
+
+@pytest.fixture
+def actor_session(db_session, flask_app):
+    """Open an isolated actor-bound context for direct service/repository calls."""
+    from contextlib import contextmanager
+
+    from flask_login import login_user
+
+    from dioptra.restapi.authorization.authorizer import bind_authorizer
+    from dioptra.restapi.db.models import User
+
+    @contextmanager
+    def open_session(user_id):
+        original = restapi_db.session
+        with DBSession(
+            bind=db_session.connection(), join_transaction_mode="create_savepoint"
+        ) as session:
+            bind_authorizer(session, user_id)
+            restapi_db.session = session
+            try:
+                with flask_app.test_request_context():
+                    login_user(session.get(User, user_id))
+                    yield session
+            finally:
+                session.rollback()
+                restapi_db.session = original
+        db_session.expire_all()
+
+    return open_session
 
 
 @pytest.fixture(autouse=True)
@@ -353,70 +424,88 @@ def existence_status(request):
 
 
 @pytest.fixture
-def group_repo(db_session: DBSession) -> GroupRepository:
+def group_repo(db_session: DBSession, repository_validation) -> GroupRepository:
     repo = GroupRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def user_repo(db_session: DBSession) -> UserRepository:
+def user_repo(db_session: DBSession, repository_validation) -> UserRepository:
     repo = UserRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def queue_repo(db_session: DBSession) -> QueueRepository:
+def repository_validation(db_session):
+    """Isolate DAL invariant tests that intentionally construct invalid records.
+
+    API fixtures and authorization tests do not request this exemption. Their
+    resource operations use authenticated requests or actor-bound sessions.
+    """
+    db_session.info["trusted_setup"] = True
+    try:
+        yield
+    finally:
+        db_session.info.pop("trusted_setup", None)
+
+
+@pytest.fixture
+def queue_repo(db_session: DBSession, repository_validation) -> QueueRepository:
     repo = QueueRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def drafts_repo(db_session: DBSession) -> DraftsRepository:
+def drafts_repo(db_session: DBSession, repository_validation) -> DraftsRepository:
     repo = DraftsRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def experiment_repo(db_session: DBSession) -> ExperimentRepository:
+def experiment_repo(
+    db_session: DBSession, repository_validation
+) -> ExperimentRepository:
     repo = ExperimentRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def type_repo(db_session: DBSession) -> TypeRepository:
+def type_repo(db_session: DBSession, repository_validation) -> TypeRepository:
     repo = TypeRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def entrypoint_repo(db_session: DBSession) -> EntrypointRepository:
+def entrypoint_repo(
+    db_session: DBSession, repository_validation
+) -> EntrypointRepository:
     repo = EntrypointRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def plugin_repo(db_session: DBSession) -> PluginRepository:
+def plugin_repo(db_session: DBSession, repository_validation) -> PluginRepository:
     repo = PluginRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def job_repo(db_session: DBSession) -> JobRepository:
+def job_repo(db_session: DBSession, repository_validation) -> JobRepository:
     repo = JobRepository(db_session)
 
     return repo
 
 
 @pytest.fixture
-def artifact_repo(db_session: DBSession) -> ArtifactRepository:
+def artifact_repo(db_session: DBSession, repository_validation) -> ArtifactRepository:
     repo = ArtifactRepository(db_session)
 
     return repo

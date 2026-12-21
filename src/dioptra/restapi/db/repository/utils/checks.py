@@ -155,17 +155,14 @@ def resource_exists(
         stmt = (
             sa.select(m.ResourceLock.resource_lock_type)
             .select_from(m.Resource)
-            .outerjoin(m.ResourceLock)
-            .where(m.Resource.resource_id == resource_id)
-            # Note: using "IN ('delete', NULL)" as a shortcut operator doesn't
-            # work here, since IN operates via '=', and '=' doesn't behave as
-            # expected with nulls.
-            .where(
-                sa.or_(
+            .outerjoin(
+                m.ResourceLock,
+                sa.and_(
+                    m.ResourceLock.resource_id == m.Resource.resource_id,
                     m.ResourceLock.resource_lock_type == resource_lock_types.DELETE,
-                    m.ResourceLock.resource_lock_type == None,  # noqa: E711
-                )
+                ),
             )
+            .where(m.Resource.resource_id == resource_id)
         )
         if resource_type is not None:
             stmt = stmt.where(m.Resource.resource_type == resource_type.db_table_name)
@@ -211,14 +208,14 @@ def resources_exist(
     if resource_ids:
         status_stmt = (
             sa.select(m.Resource.resource_id, m.ResourceLock.resource_lock_type)
-            .outerjoin(m.ResourceLock)
-            .where(
-                m.Resource.resource_id.in_(resource_ids),
-                sa.or_(
+            .outerjoin(
+                m.ResourceLock,
+                sa.and_(
+                    m.ResourceLock.resource_id == m.Resource.resource_id,
                     m.ResourceLock.resource_lock_type == resource_lock_types.DELETE,
-                    m.ResourceLock.resource_lock_type == None,  # noqa: E711
                 ),
             )
+            .where(m.Resource.resource_id.in_(resource_ids))
         )
 
         child_status_result = session.execute(status_stmt)
@@ -971,20 +968,17 @@ def assert_resource_registered(
         EntityNotRegisteredError: If the requested registration does not exist.
     """
     parent = aliased(m.Resource)
-    child = aliased(m.Resource)
-    dependencies = m.resource_dependencies_table
-    registration = (
-        sa.select(dependencies.c.parent_resource_id)
-        .join(parent, parent.resource_id == dependencies.c.parent_resource_id)
-        .join(child, child.resource_id == dependencies.c.child_resource_id)
-        .where(
-            parent.resource_id == parent_id,
-            child.resource_id == child_id,
-            parent.resource_type == parent_type.db_table_name,
-            child.resource_type == child_type.db_table_name,
-        )
+    registration = sa.select(parent.resource_id).where(
+        parent.resource_id == parent_id,
+        parent.resource_type == parent_type.db_table_name,
+        parent.children.any(
+            sa.and_(
+                m.Resource.resource_id == child_id,
+                m.Resource.resource_type == child_type.db_table_name,
+            )
+        ),
     )
-    if not session.scalar(sa.select(registration.exists())):
+    if session.scalar(registration.limit(1)) is None:
         raise e.EntityNotRegisteredError(
             parent_type.db_table_name, parent_id, child_type.db_table_name, child_id
         )

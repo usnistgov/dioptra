@@ -39,6 +39,34 @@ from ..test_utils import assert_retrieving_resource_works
 # -- Actions ---------------------------------------------------------------------------
 
 
+def test_group_authorization_and_bootstrap(queue_authorization_scenario):
+    scenario = queue_authorization_scenario
+    outsider = scenario.client_for("outsider")
+    path = f"/api/v1/groups/{scenario.ids['private']}"
+    assert outsider.get(path).status_code == HTTPStatus.NOT_FOUND
+    response = outsider.get("/api/v1/groups/")
+    assert response.status_code == HTTPStatus.OK, response.json
+    assert scenario.ids["private"] not in {
+        group["id"] for group in response.json["data"]
+    }
+    reader = scenario.client_for("reader")
+    assert reader.get(path).status_code == HTTPStatus.OK
+    assert reader.put(path, json={"name": "denied"}).status_code == HTTPStatus.FORBIDDEN
+    assert reader.delete(path).status_code == HTTPStatus.FORBIDDEN
+    owner = scenario.client_for("owner")
+    response = owner.post("/api/v1/groups/", json={"name": "new-group"})
+    assert response.status_code == HTTPStatus.OK, response.json
+    path = f"/api/v1/groups/{response.json['id']}"
+    # Public resource writes do not grant group-management authority.
+    assert (
+        outsider.put(path, json={"name": "denied"}).status_code == HTTPStatus.FORBIDDEN
+    )
+    assert outsider.delete(path).status_code == HTTPStatus.FORBIDDEN
+    assert owner.put(path, json={"name": "renamed"}).status_code == HTTPStatus.OK
+    response = owner.delete(path)
+    assert response.status_code == HTTPStatus.OK, response.json
+
+
 def modify_group(
     client: FlaskClient,
     group_id: int,
@@ -407,7 +435,6 @@ def test_cannot_rename_group_owned_by_another_user(
     response = modify_group(client, group["id"], "unauthorized_name")
 
     assert response.status_code == HTTPStatus.FORBIDDEN
-    assert response.get_json()["error"] == "UserDoesNotOwnGroupError"
     get_response = client.get(f"/{V1_ROOT}/{V1_GROUPS_ROUTE}/{group['id']}")
     assert get_response.status_code == HTTPStatus.OK
     assert get_response.get_json()["name"] == group["name"]
@@ -431,7 +458,6 @@ def test_cannot_delete_group_owned_by_another_user(
     )
 
     assert response.status_code == HTTPStatus.FORBIDDEN
-    assert response.get_json()["error"] == "UserDoesNotOwnGroupError"
     get_response = client.get(f"/{V1_ROOT}/{V1_GROUPS_ROUTE}/{group['id']}")
     assert get_response.status_code == HTTPStatus.OK
     assert get_response.get_json()["deleted"] is False
@@ -503,13 +529,25 @@ def test_cannot_delete_last_owned_group(
     assert response.get_json()["error"] == "UserNeedsAnOwnedGroupError"
 
 
-def test_cannot_create_non_public_group(
+@pytest.mark.parametrize("public", [False, True])
+def test_create_group_with_visibility(
     client: FlaskClient,
     auth_account: dict[str, Any],
+    public: bool,
 ) -> None:
     response = client.post(
         f"/{V1_ROOT}/{V1_GROUPS_ROUTE}/",
-        json={"name": "non_public", "public": False},
+        json={"name": "visibility_group", "public": public},
         follow_redirects=True,
     )
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.OK
+    group = response.get_json()
+    assert group["public"] is public
+    assert_creator_has_full_permissions(group, auth_account["id"])
+
+    retrieved = client.get(
+        f"/{V1_ROOT}/{V1_GROUPS_ROUTE}/{group['id']}",
+        follow_redirects=True,
+    )
+    assert retrieved.status_code == HTTPStatus.OK
+    assert retrieved.get_json()["public"] is public

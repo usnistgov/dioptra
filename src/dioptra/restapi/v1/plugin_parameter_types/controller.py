@@ -22,11 +22,11 @@ from typing import cast
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.types import TypeRepository
 from dioptra.restapi.routes import V1_PLUGIN_PARAMETER_TYPES_ROUTE
@@ -78,7 +78,7 @@ class PluginParameterTypeEndpoint(Resource):
         self._plugin_parameter_type_service = plugin_parameter_type_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=PluginParameterTypeGetQueryParameters, api=api)
     @responds(schema=PluginParameterTypePageSchema, api=api)
     def get(self):
@@ -126,7 +126,7 @@ class PluginParameterTypeEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=PluginParameterTypeSchema, api=api)
     @responds(schema=PluginParameterTypeSchema, api=api)
     def post(self):
@@ -168,7 +168,7 @@ class PluginParameterTypeIdEndpoint(Resource):
         self._plugin_parameter_type_id_service = plugin_parameter_type_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=PluginParameterTypeSchema, api=api)
     def get(self, id: int):
         """Gets a PluginParameterType resource."""
@@ -186,7 +186,7 @@ class PluginParameterTypeIdEndpoint(Resource):
         )
         return utils.build_plugin_parameter_type(plugin_parameter_type)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes a PluginParameterType resource."""
@@ -200,7 +200,7 @@ class PluginParameterTypeIdEndpoint(Resource):
             plugin_parameter_type_id=id, log=log
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=PluginParameterTypeMutableFieldsSchema, api=api)
     @responds(schema=PluginParameterTypeSchema, api=api)
     def put(self, id: int):

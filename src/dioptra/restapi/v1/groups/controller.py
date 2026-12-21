@@ -23,11 +23,12 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import current_user, login_required
+from flask_login import current_user
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.schemas import (
@@ -65,7 +66,7 @@ class GroupEndpoint(Resource):
         self._group_service = group_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=GroupGetQueryParameters, api=api)
     @responds(schema=GroupPageSchema, api=api)
     def get(self):
@@ -102,7 +103,7 @@ class GroupEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=GroupCreateSchema, api=api)
     @responds(schema=GroupSchema, api=api)
     def post(self):
@@ -136,7 +137,7 @@ class GroupIdEndpoint(Resource):
         self._group_id_service = group_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ShowDeletedQueryParametersSchema, api=api)
     @responds(schema=GroupSchema, api=api)
     def get(self, id: int):
@@ -155,7 +156,7 @@ class GroupIdEndpoint(Resource):
         )
         return utils.build_group(group)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes a Group resource."""
@@ -164,7 +165,7 @@ class GroupIdEndpoint(Resource):
         )
         return self._group_id_service.delete(id, acting_user=current_user, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=GroupMutableFieldsSchema, api=api)
     @responds(schema=GroupSchema, api=api)
     def put(self, id: int):
@@ -189,7 +190,7 @@ class GroupIdEndpoint(Resource):
 # @api.route("/<int:id>/members")
 @api.param("id", "ID for the Group resource.")
 class GroupIdMembersEndpoint(Resource):
-    @login_required
+    @authenticated
     @responds(schema=GroupMemberSchema(many=True), api=api)
     def get(self, id: int):
         """Gets a list of Member's Group Permissions."""
@@ -201,7 +202,7 @@ class GroupIdMembersEndpoint(Resource):
         )
         log.debug("Request received")
 
-    @login_required
+    @authenticated
     @accepts(schema=GroupMemberSchema, api=api)
     @responds(schema=GroupMemberSchema, api=api)
     def post(self, id: int):
@@ -215,7 +216,7 @@ class GroupIdMembersEndpoint(Resource):
         log.debug("Request received")
         parsed_obj = request.parsed_obj  # type: ignore # noqa: F841
 
-    @login_required
+    @authenticated
     @accepts(schema=GroupMemberSchema(many=True), api=api)
     @responds(schema=GroupMemberSchema(many=True), api=api)
     def put(self, id: int):
@@ -234,7 +235,7 @@ class GroupIdMembersEndpoint(Resource):
 @api.param("id", "ID for the Group resource.")
 @api.param("user_id", "ID for the User resource.")
 class GroupIdMembersUserIdEndpoint(Resource):
-    @login_required
+    @authenticated
     @responds(schema=GroupMemberSchema, api=api)
     def get(self, id: int, user_id: int):
         """Gets a Member's Group permissions."""
@@ -246,7 +247,7 @@ class GroupIdMembersUserIdEndpoint(Resource):
         )
         log.debug("Request received")
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int, user_id: int):
         """Removes a Member from the Group."""
@@ -258,7 +259,7 @@ class GroupIdMembersUserIdEndpoint(Resource):
         )
         log.debug("Request received")
 
-    @login_required
+    @authenticated
     @accepts(schema=GroupMemberMutableFieldsSchema, api=api)
     @responds(schema=GroupMemberSchema, api=api)
     def patch(self, id: int, user_id: int):

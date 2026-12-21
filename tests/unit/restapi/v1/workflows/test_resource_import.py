@@ -512,10 +512,20 @@ def test_unexpected_import_error_is_handled(
         Mock(side_effect=OSError("internal setup detail")),
     )
     with monkeypatch.context() as patch:
-        rollback = Mock(wraps=workflow_service.db.session.rollback)
-        if rollback_fails:
-            rollback.side_effect = RuntimeError("internal rollback detail")
-        patch.setattr(workflow_service.db.session, "rollback", rollback)
+        from sqlalchemy.orm import Session
+
+        original_rollback = Session.rollback
+        rollback = Mock()
+
+        def rollback_request(session):
+            # Restore normal teardown rollback after injecting the service failure.
+            patch.setattr(Session, "rollback", original_rollback)
+            rollback()
+            if rollback_fails:
+                raise RuntimeError("internal rollback detail")
+            return original_rollback(session)
+
+        patch.setattr(Session, "rollback", rollback_request)
         response = dioptra_client.workflows.import_resources(
             auth_account["groups"][0]["id"], source=resources_tar_file
         )

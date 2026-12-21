@@ -22,11 +22,11 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.experiments import ExperimentRepository
 from dioptra.restapi.routes import V1_EXPERIMENTS_ROUTE
@@ -98,7 +98,7 @@ class ExperimentEndpoint(Resource):
         self._experiment_service = experiment_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ExperimentGetQueryParameters, api=api)
     @responds(schema=ExperimentPageSchema, api=api)
     def get(self):
@@ -143,7 +143,7 @@ class ExperimentEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=ExperimentSchema, api=api)
     @responds(schema=ExperimentSchema, api=api)
     def post(self):
@@ -181,7 +181,7 @@ class ExperimentIdEndpoint(Resource):
         self._experiment_id_service = experiment_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=ExperimentSchema, api=api)
     def get(self, id: int):
         """Gets an experiment by its unique identifier."""
@@ -194,7 +194,7 @@ class ExperimentIdEndpoint(Resource):
         experiment = self._experiment_id_service.get(id, log=log)
         return utils.build_experiment(experiment)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes an experiment by its unique identifier."""
@@ -206,7 +206,7 @@ class ExperimentIdEndpoint(Resource):
         )
         return self._experiment_id_service.delete(id, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=ExperimentMutableFieldsSchema, api=api)
     @responds(schema=ExperimentSchema, api=api)
     def put(self, id: int):
@@ -248,7 +248,7 @@ class ExperimentIdJobEndpoint(Resource):
         self._experiment_job_service = experiment_job_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ExperimentJobGetQueryParameters, api=api)
     @responds(schema=JobPageSchema, api=api)
     def get(self, id: int):
@@ -293,7 +293,7 @@ class ExperimentIdJobEndpoint(Resource):
             show_deleted=show_deleted,
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=JobCreateRequestSchema(exclude=["groupId"]), api=api)
     @responds(schema=JobSchema, api=api)
     def post(self, id: int):
@@ -338,7 +338,7 @@ class ExperimentIdJobIdEndpoint(Resource):
         self._experiment_job_id_service = experiment_job_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=JobSchema, api=api)
     def get(self, id: int, jobId: int):
         """Gets a Job resource."""
@@ -352,7 +352,7 @@ class ExperimentIdJobIdEndpoint(Resource):
         job = self._experiment_job_id_service.get(id, job_id=jobId, log=log)
         return utils.build_job(job)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int, jobId: int):
         """Deletes a Job resource."""
@@ -387,7 +387,7 @@ class ExperimentIdJobIdStatusEndpoint(Resource):
         self._experiment_job_id_status_service = experiment_job_id_status_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=JobStatusSchema, api=api)
     def get(self, id: int, jobId: int):
         """Gets a Job resource's status."""
@@ -402,7 +402,7 @@ class ExperimentIdJobIdStatusEndpoint(Resource):
             experiment_id=id, job_id=jobId, log=log
         )
 
-    @login_required
+    @authenticated
     @accepts(schema=JobStatusSchema, api=api)
     @responds(schema=JobStatusSchema, api=api)
     def put(self, id: int, jobId: int):
@@ -444,7 +444,7 @@ class ExperimentIdJobIdMlflowrunEndpoint(Resource):
         self._experiment_job_id_mlflowrun_service = experiment_job_id_mlflowrun_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=JobMlflowRunSchema, api=api)
     def get(self, id: int, jobId: int):
         """Gets a Job resource's mlflow run id."""
@@ -480,7 +480,7 @@ class ExperimentIdMetricsEndpoint(Resource):
         self._experiment_metrics_service = experiment_metrics_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=ExperimentMetricsGetQueryParameters, api=api)
     @responds(schema=ExperimentJobsMetricsSchema, api=api)
     def get(self, id: int):
@@ -545,7 +545,7 @@ class ExperimentIdEntrypointsEndpoint(Resource):
         self._experiment_id_entrypoints = experiment_id_entrypoints_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=EntrypointRefSchema(many=True), api=api)
     def get(self, id: int):
         """Gets the list of Entrypoints for the resource."""
@@ -555,7 +555,7 @@ class ExperimentIdEntrypointsEndpoint(Resource):
         entrypoints = self._experiment_id_entrypoints.get(id, log=log)
         return [utils.build_entrypoint_ref(entrypoint) for entrypoint in entrypoints]
 
-    @login_required
+    @authenticated
     @accepts(schema=IdListSchema, api=api)
     @responds(schema=EntrypointRefSchema(many=True), api=api)
     def post(self, id: int):
@@ -569,7 +569,7 @@ class ExperimentIdEntrypointsEndpoint(Resource):
         )
         return [utils.build_entrypoint_ref(entrypoint) for entrypoint in entrypoints]
 
-    @login_required
+    @authenticated
     @accepts(schema=IdListSchema, api=api)
     @responds(schema=EntrypointRefSchema(many=True), api=api)
     def put(self, id: int):
@@ -583,7 +583,7 @@ class ExperimentIdEntrypointsEndpoint(Resource):
         )
         return [utils.build_entrypoint_ref(entrypoint) for entrypoint in entrypoints]
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Removes all Entrypoints from the resource."""
@@ -617,7 +617,7 @@ class ExperimentIdEntrypointsId(Resource):
         """
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int, entrypointId):
         """Removes a Entrypoint from the Experiment resource."""

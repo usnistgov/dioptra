@@ -61,6 +61,18 @@ def test_worker_callbacks_use_authenticated_creator(
     job = registered_jobs["job1"]
     group_id = job["group"]["id"]
     caller = registered_users["user2"]
+    group = db_session.get(models.Group, group_id)
+    group.public = False
+    group.members.append(
+        models.GroupMember(
+            read=True,
+            write=True,
+            share_read=False,
+            share_write=False,
+            user=db_session.get(models.User, caller["id"]),
+        )
+    )
+    db_session.flush()
     if account_change == "submitter_deleted":
         submitter = db_session.get(models.User, auth_account["id"])
         db_session.add(models.UserLock(user_lock_types.DELETE, submitter))
@@ -91,8 +103,7 @@ def test_worker_callbacks_use_authenticated_creator(
         )
 
     if account_change == "caller_left":
-        assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert response.json()["error"] == "UserNotInGroupError"
+        assert response.status_code == HTTPStatus.NOT_FOUND
     else:
         assert response.status_code == HTTPStatus.OK
         created = (
@@ -120,7 +131,6 @@ def flask_app(
     mode = getattr(request, "param", "dev")
     app = app_factory(
         mode,
-        LOGIN_DISABLED=mode == "dev",
         DIOPTRA_TLS_ALLOWED_AUTHORITIES=["localhost"],
         SQLALCHEMY_DATABASE_URI=f"sqlite:///{tmp_path / 'submission.sqlite'}",
     )
@@ -239,7 +249,7 @@ def test_job_binding_has_no_http_write_operations(
     """
     monkeypatch.setitem(flask_app.config, "DEBUG", True)
     response = submit_job()
-    assert response.status_code == HTTPStatus.OK
+    assert response.status_code == HTTPStatus.OK, response.json()
     job = response.json()
     job_id, experiment_id = job["id"], job["experiment"]["id"]
     run = dioptra_client.jobs.get_mlflow_run_id(job_id).json()
@@ -387,11 +397,11 @@ def test_confirmed_binding_rollback_attempts_to_discard_unused_run(
     the API attempts to discard the allocated run. A tracking failure
     during deletion leaves an unused run and preserves the submission error.
     """
-    flush = db_session.flush
+    flush = Session.flush
     delete_run = mock_mlflow.MockMlflowClient.delete_run
     deleted_runs = []
 
-    def fail_binding_write(*args: Any, **kwargs: Any) -> None:
+    def fail_binding_write(session, *args: Any, **kwargs: Any) -> None:
         """Raise before writing the staged run binding to the database.
 
         Args:
@@ -401,9 +411,9 @@ def test_confirmed_binding_rollback_attempts_to_discard_unused_run(
         Raises:
             RuntimeError: The pending association cannot be persisted.
         """
-        if any(isinstance(row, models.JobMlflowRun) for row in db_session.new):
+        if any(isinstance(row, models.JobMlflowRun) for row in session.new):
             raise RuntimeError("Simulated binding write failure")
-        flush(*args, **kwargs)
+        flush(session, *args, **kwargs)
 
     def discard_run(client: mock_mlflow.MockMlflowClient, run_id: str) -> None:
         """Capture the compensation attempt and simulate its tracking outcome.
@@ -420,7 +430,7 @@ def test_confirmed_binding_rollback_attempts_to_discard_unused_run(
             raise TimeoutError("Could not confirm run deletion")
         delete_run(client, run_id)
 
-    monkeypatch.setattr(db_session, "flush", fail_binding_write)
+    monkeypatch.setattr(Session, "flush", fail_binding_write)
     monkeypatch.setattr(mock_mlflow.MockMlflowClient, "delete_run", discard_run)
     response = submit_job()
 
@@ -439,19 +449,23 @@ def test_uncertain_database_commit_preserves_possible_binding(
     establish whether the binding persisted, and deleting the run would
     leave a committed job pointing to a missing run.
     """
-    commit = db_session.commit
+    commit = Session.commit
 
-    def lose_commit_reply() -> None:
+    def lose_commit_reply(session) -> None:
         """Commit the staged job and run binding before losing the reply.
 
         Raises:
             TimeoutError: The database commit reply is lost.
         """
-        commit()
-        raise TimeoutError("Lost database commit response")
+        # The binding has already been flushed. Only lose the reply for the
+        # actor-bound request, not the fixture's surrounding transaction.
+        request_transaction = session.info.get("authorizer") is not None
+        commit(session)
+        if request_transaction:
+            raise TimeoutError("Lost database commit response")
 
     with MonkeyPatch.context() as patch:
-        patch.setattr(db_session, "commit", lose_commit_reply)
+        patch.setattr(Session, "commit", lose_commit_reply)
         response = submit_job()
 
     assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
@@ -491,9 +505,9 @@ def test_definite_queue_rejection_reports_outcome(
 
     monkeypatch.setattr(mock_rq.MockRQQueue, "create_job", reject_preparation)
     if not save_failure:
-        flush = db_session.flush
+        flush = Session.flush
 
-        def fail_rejection_log(*args: Any, **kwargs: Any) -> None:
+        def fail_rejection_log(session, *args: Any, **kwargs: Any) -> None:
             """Fail the transaction that writes the failed snapshot and log.
 
             Args:
@@ -503,11 +517,11 @@ def test_definite_queue_rejection_reports_outcome(
             Raises:
                 RuntimeError: The job log cannot be written.
             """
-            if any(isinstance(row, models.JobLog) for row in db_session.new):
+            if any(isinstance(row, models.JobLog) for row in session.new):
                 raise RuntimeError("Simulated rejection log write failure")
-            flush(*args, **kwargs)
+            flush(session, *args, **kwargs)
 
-        monkeypatch.setattr(db_session, "flush", fail_rejection_log)
+        monkeypatch.setattr(Session, "flush", fail_rejection_log)
 
     response = submit_job()
 

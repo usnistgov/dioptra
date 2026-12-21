@@ -22,7 +22,6 @@ import structlog
 from flask_login import current_user
 from injector import inject
 from sqlalchemy import Integer, func, select
-from sqlalchemy.orm import aliased
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import db, models
@@ -238,20 +237,12 @@ class ModelService(object):
 
         # Build CTE that retrieves all snapshot ids for the list of ml model versions
         # associated with retrieved ml models
-        parent_model = aliased(models.MlModel)
         model_version_snapshot_ids_cte = (
             select(models.MlModelVersion.resource_snapshot_id)
-            .join(
-                models.resource_dependencies_table,
-                models.MlModelVersion.resource_id
-                == models.resource_dependencies_table.c.child_resource_id,
+            .join(models.Resource)
+            .where(
+                models.Resource.parents.any(models.Resource.resource_id.in_(model_ids))
             )
-            .join(
-                parent_model,
-                parent_model.resource_id
-                == models.resource_dependencies_table.c.parent_resource_id,
-            )
-            .where(parent_model.resource_id.in_(model_ids))
             .cte()
         )
 

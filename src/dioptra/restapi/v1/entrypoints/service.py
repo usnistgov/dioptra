@@ -27,16 +27,11 @@ import structlog
 import yaml
 from flask_login import current_user
 from injector import inject
-from sqlalchemy import select
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import models
 from dioptra.restapi.db.models.plugins import PluginTaskOutputParameter
 from dioptra.restapi.db.models.users import User
-from dioptra.restapi.db.repository.utils import (
-    assert_resource_exists,
-    assert_user_in_group,
-)
 from dioptra.restapi.db.repository.utils.common import DeletionPolicy
 from dioptra.restapi.db.unit_of_work import UnitOfWork
 from dioptra.restapi.errors import (
@@ -55,9 +50,6 @@ from dioptra.restapi.v1.entrypoints.task_engine_yaml import (
     coerce_entrypoint_default_param_types,
 )
 from dioptra.restapi.v1.shared.search_parser import parse_search_text
-from dioptra.restapi.v1.shared.views import (
-    get_plugin_plugin_files_from_plugin_snapshot_ids,
-)
 from dioptra.sdk.api.swappable_validation import (
     get_swappable_experiment_schema,
     get_swappable_json_schema_resources,
@@ -257,7 +249,6 @@ class EntrypointService(UnitOfWorkService):
         log: BoundLogger = kwargs.get("log", LOGGER.new())
 
         owner = self._uow.group_repo.get_one(group_id, DeletionPolicy.NOT_DELETED)
-        assert_user_in_group(self._uow.session, current_user, owner)
         type_ids = _get_artifact_parameter_type_ids(artifact_parameters)
         artifact_parameter_types = (
             list(
@@ -544,7 +535,6 @@ class EntrypointIdService(UnitOfWorkService):
         entrypoint = self._uow.entrypoint_repo.get_one(
             entrypoint_id, DeletionPolicy.NOT_DELETED
         )
-        assert_user_in_group(self._uow.session, current_user, entrypoint.resource.owner)
         replacing_bindings = (
             plugin_snapshot_ids is not None or artifact_plugin_snapshot_ids is not None
         )
@@ -601,25 +591,16 @@ class EntrypointIdService(UnitOfWorkService):
             creator=current_user,
         )
 
-        if replacing_bindings:
-            plugins = selected_plugins
-            new_entrypoint.entry_point_plugins = [
-                models.EntryPointPlugin(entry_point=new_entrypoint, plugin=plugin)
-                for plugin in plugins
-            ]
-            artifact_plugins = selected_artifact_plugins
-            new_entrypoint.entry_point_artifact_plugins = [
-                models.EntryPointArtifactPlugin(
-                    entry_point=new_entrypoint, plugin=plugin
-                )
-                for plugin in artifact_plugins
-            ]
-
         with self._uow(commit):
             queues = self._uow.entrypoint_repo.set_queues(new_entrypoint, queue_ids)
             self._uow.entrypoint_repo.create_snapshot(new_entrypoint)
 
             if replacing_bindings:
+                self._uow.entrypoint_repo.associate_plugin_snapshots(
+                    new_entrypoint,
+                    plugins=selected_plugins,
+                    artifact_plugins=selected_artifact_plugins,
+                )
                 plugins = selected_plugins
             elif plugin_ids is None:
                 plugins = list(
@@ -699,23 +680,13 @@ class EntrypointIdService(UnitOfWorkService):
         current = {
             plugin.resource_id: plugin.resource_snapshot_id
             for plugin in current_plugins
+            if plugin is not None
         }
         selected: dict[int, models.Plugin] = {}
         for snapshot_id in snapshot_ids:
-            selection = self._uow.session.execute(
-                select(models.Plugin, models.Resource.latest_snapshot_id)
-                .join(models.Resource)
-                .where(models.Plugin.resource_snapshot_id == snapshot_id)
-            ).first()
-            if selection is None:
-                raise EntityDoesNotExistError(
-                    EntityType.PLUGIN, plugin_snapshot_id=snapshot_id
-                )
-            plugin, latest_snapshot_id = selection
-            assert_resource_exists(
-                self._uow.session, plugin.resource, DeletionPolicy.NOT_DELETED
+            plugin, latest_snapshot_id = self._uow.plugin_repo.get_snapshot_selection(
+                snapshot_id
             )
-            assert_user_in_group(self._uow.session, current_user, plugin.resource.owner)
             if plugin.resource_id in selected:
                 raise EntrypointValidationError(
                     message="Validation failed for provided entrypoint",
@@ -942,7 +913,6 @@ class EntrypointIdPluginsService(UnitOfWorkService):
             entrypoint_id, DeletionPolicy.NOT_DELETED
         )
 
-        assert_user_in_group(self._uow.session, current_user, entrypoint.resource.owner)
         # make sure the ids are unique
         # TODO: add schema post hook to dedupe
         plugin_id_set = set(plugin_ids)
@@ -1056,7 +1026,6 @@ class EntrypointIdPluginsIdService(UnitOfWorkService):
         entrypoint = self._uow.entrypoint_repo.get_one(
             entrypoint_id, DeletionPolicy.NOT_DELETED
         )
-        assert_user_in_group(self._uow.session, current_user, entrypoint.resource.owner)
         self._uow.entrypoint_repo.get_one_entrypoint_plugin(
             entrypoint_id,
             plugin_id,
@@ -1969,8 +1938,8 @@ class SwapsValidationService(UnitOfWorkService):
             descending=False,
         )
         plugin_parameter_types = list(plugin_parameter_types)
-        plugin_plugin_files = get_plugin_plugin_files_from_plugin_snapshot_ids(
-            plugin_snapshot_ids=plugin_snapshot_ids, logger=log
+        plugin_plugin_files = self._uow.plugin_repo.get_files_for_snapshots(
+            plugin_snapshot_ids
         )
 
         try:
@@ -2030,8 +1999,8 @@ class SwapsValidationService(UnitOfWorkService):
                 task_lookup_dict=task_lookup_dict,
             )
             artifact_plugin_files = (
-                get_plugin_plugin_files_from_plugin_snapshot_ids(
-                    plugin_snapshot_ids=artifact_plugin_snapshot_ids, logger=log
+                self._uow.plugin_repo.get_files_for_snapshots(
+                    artifact_plugin_snapshot_ids
                 )
                 if artifact_plugin_snapshot_ids
                 else []

@@ -408,7 +408,7 @@ def test_stale_plugin_write_has_consistent_recoverable_membership(
 
     def stale_lookup(repo, resource_id, *args, **kwargs):
         if resource_id == plugin_id:
-            return base
+            return repo.session.get(models.Plugin, base_json["snapshot"])
         return get_one(repo, resource_id, *args, **kwargs)
 
     with monkeypatch.context() as patch:

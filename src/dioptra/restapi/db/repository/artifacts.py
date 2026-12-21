@@ -26,6 +26,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 import dioptra.restapi.db.repository.utils as utils
+from dioptra.restapi.authorization.decorators import (
+    CollectionTarget,
+    CollectionVisibility,
+    GroupTarget,
+    ResourceTarget,
+    authorize,
+    validate_authorization_declarations,
+)
+from dioptra.restapi.authorization.policy import Action
 from dioptra.restapi.db.models import (
     Artifact,
     ArtifactLocation,
@@ -40,7 +49,12 @@ from dioptra.restapi.db.models.plugins import (
     PluginTaskOutputParameter,
     PluginTaskParameterType,
 )
-from dioptra.restapi.errors import DioptraError, EntityExistsError
+from dioptra.restapi.db.repository.visibility import resource_visibility
+from dioptra.restapi.errors import (
+    DioptraError,
+    EntityExistsError,
+    JobMlflowRunNotSetError,
+)
 from dioptra.restapi.v1.entity_types import EntityType
 
 
@@ -66,6 +80,21 @@ class ArtifactRepository:
     def __init__(self, session: utils.CompatibleSession[utils.S]):
         self.session = session
 
+    @authorize(Action.UPDATE, target=ResourceTarget("job_id"))
+    @authorize(Action.CREATE, target=GroupTarget("group_id"))
+    def prepare_registration(self, job_id: int, group_id: int) -> Job:
+        """Authorize the producing job before inspecting external storage."""
+        job = utils.get_one_latest_snapshot(
+            self.session, Job, job_id, utils.DeletionPolicy.NOT_DELETED
+        )
+        if group_id != job.resource.group_id:
+            raise DioptraError("Artifact group must match the job's owning group.")
+        if job.mlflow_run is None:
+            raise JobMlflowRunNotSetError
+        return job
+
+    @authorize(Action.UPDATE, target=ResourceTarget("job"))
+    @authorize(Action.CREATE, target=GroupTarget("artifact"))
     def create(
         self,
         artifact: Artifact,
@@ -93,8 +122,6 @@ class ArtifactRepository:
                 not exist
             EntityDeletedError: if the artifact, its creator, or its group owner
                 is deleted
-            UserNotInGroupError: if the user creator is not a member of the
-                group who will own the resource
             DioptraError: if the artifact's group differs from the job's group
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "artifact"
@@ -104,7 +131,6 @@ class ArtifactRepository:
         # - Active artifacts must have unique storage locations
         # - Artifact snapshots must be of artifact resources
         # - Job-scoped artifacts must belong to their job's group.
-        # - The recorded creator must be a member of the owning group.
         utils.assert_can_create_resource(self.session, artifact, EntityType.ARTIFACT)
         utils.assert_resource_exists(
             self.session,
@@ -127,6 +153,7 @@ class ArtifactRepository:
         )
         self.session.flush()
 
+    @authorize(Action.UPDATE, target=ResourceTarget("artifact"))
     def create_snapshot(self, artifact: Artifact) -> None:
         """
         Create a new artifact snapshot.
@@ -142,8 +169,6 @@ class ArtifactRepository:
                 group
             EntityDeletedError: if the artifact or snapshot creator user are
                 deleted
-            UserNotInGroupError: if the snapshot creator user is not a member
-                of the group who owns the artifact
             MismatchedResourceTypeError: if the snapshot or resource's type is
                 not "artifact"
         """
@@ -151,9 +176,6 @@ class ArtifactRepository:
         # - Artifact snapshots share their resource's immutable storage location
         # - Artifact snapshots must be of artifact resources
         # - Snapshot timestamps must be monotonically increasing(?)
-        # - For now, the snapshot creator must be a member of the group who
-        #   owns the resource.  I think this will become more complicated when
-        #   we implement shares and permissions.
 
         utils.assert_can_create_snapshot(self.session, artifact, EntityType.ARTIFACT)
 
@@ -205,6 +227,7 @@ class ArtifactRepository:
                 EntityType.ARTIFACT, duplicate_id, artifact_path=artifact_path
             )
 
+    @authorize(Action.DELETE, target=ResourceTarget("artifact"))
     def delete(self, artifact: Artifact | int) -> None:
         """
         Delete a artifact.  No-op if the artifact is already deleted.
@@ -233,6 +256,7 @@ class ArtifactRepository:
         deletion_policy: utils.DeletionPolicy,
     ) -> Sequence[Artifact]: ...
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get(
         self,
         resource_ids: int | Iterable[int],
@@ -255,6 +279,7 @@ class ArtifactRepository:
             self.session, Artifact, resource_ids, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_job(
         self, *job_ids: int, deletion_policy: utils.DeletionPolicy
     ) -> Sequence[Artifact]:
@@ -274,9 +299,11 @@ class ArtifactRepository:
             self.session,
             Artifact,
             Artifact.job_id.in_(job_ids),
+            resource_visibility(self.session, Artifact.job_id),
             deletion_policy=deletion_policy,
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one(
         self,
         resource_id: int,
@@ -306,6 +333,7 @@ class ArtifactRepository:
             self.session, Artifact, resource_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=ResourceTarget("resource_id"))
     def get_one_snapshot(
         self,
         resource_id: int,
@@ -337,6 +365,7 @@ class ArtifactRepository:
             self.session, Artifact, resource_id, snapshot_id, deletion_policy
         )
 
+    @authorize(Action.READ, target=CollectionTarget(CollectionVisibility.GROUP))
     def get_by_filters_paged(
         self,
         group: Group | int | None,
@@ -445,3 +474,6 @@ class ArtifactRepository:
             )
         )
         return stmt
+
+
+validate_authorization_declarations(ArtifactRepository)

@@ -22,11 +22,11 @@ from urllib.parse import unquote
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import inject
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.db.repository.jobs import JobRepository
 from dioptra.restapi.routes import V1_JOBS_ROUTE
@@ -91,7 +91,7 @@ class JobEndpoint(Resource):
         self._job_service = job_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=JobGetQueryParameters, api=api)
     @responds(schema=JobPageSchema, api=api)
     def get(self):
@@ -151,7 +151,7 @@ class JobIdEndpoint(Resource):
         self._job_id_service = job_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=JobSchema, api=api)
     def get(self, id: int):
         """Gets a Job resource."""
@@ -160,7 +160,7 @@ class JobIdEndpoint(Resource):
         )
         return utils.build_job(self._job_id_service.get(id, log=log))
 
-    @login_required
+    @authenticated
     @responds(schema=IdStatusResponseSchema, api=api)
     def delete(self, id: int):
         """Deletes a Job resource."""
@@ -180,7 +180,7 @@ class JobConfigEndpoint(Resource):
         self._job_config_service = job_config_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=JobConfigSchema, api=api)
     def get(self, id: int):
         """Return the YAML configuration dictionary for the specified Job."""
@@ -208,7 +208,7 @@ class JobIdParametersEndpoint(Resource):
         self._job_id_service = job_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     def get(self, id: int):
         log = LOGGER.new(
             request_id=str(uuid.uuid4()), resource="Job", request_type="GET", id=id
@@ -234,7 +234,7 @@ class JobIdArtifactParametersEndpoint(Resource):
         self._job_id_service = job_id_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     def get(self, id: int):
         log = LOGGER.new(
             request_id=str(uuid.uuid4()), resource="Job", request_type="GET", id=id
@@ -262,7 +262,7 @@ class JobIdStatusEndpoint(Resource):
         self._job_id_status_service = job_id_status_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=JobStatusSchema, api=api)
     def get(self, id: int):
         """Gets a Job resource's status."""
@@ -292,7 +292,7 @@ class JobIdMlflowrunEndpoint(Resource):
         self._job_id_mlflowrun_service = job_id_mlflowrun_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=JobMlflowRunSchema, api=api)
     def get(self, id: int):
         """Gets a Job resource's mlflow run id."""
@@ -325,7 +325,7 @@ class JobIdMetricsEndpoint(Resource):
         self._job_id_metrics_service = job_id_metrics_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @responds(schema=MetricsSchema(many=True), api=api)
     def get(self, id: int):
         """Gets a Job resource's latest metrics."""
@@ -338,7 +338,7 @@ class JobIdMetricsEndpoint(Resource):
 
         return self._job_id_metrics_service.get(job_id=id, log=log)
 
-    @login_required
+    @authenticated
     @accepts(schema=MetricsSchema, api=api)
     @responds(schema=MetricsSchema, api=api)
     def post(self, id: int):
@@ -381,7 +381,7 @@ class JobIdMetricsSnapshotsEndpoint(Resource):
         self._job_id_metrics_snapshots_service = job_id_metrics_snapshots_service
         super().__init__(*args, **kwargs)
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=MetricsSnapshotsGetQueryParameters, api=api)
     @responds(schema=MetricsSnapshotPageSchema, api=api)
     def get(self, id: int, name: str):
@@ -428,7 +428,7 @@ class JobIdLogEndpoint(Resource):
         super().__init__(*args, **kwargs)
         self._job_log_service = job_log_service
 
-    @login_required
+    @authenticated
     @accepts(query_params_schema=JobLogGetQueryParameters, api=api)
     @responds(schema=JobLogRecordsPageSchema, api=api)
     def get(self, id: int):
@@ -466,7 +466,7 @@ class JobIdLogEndpoint(Resource):
 
         return page
 
-    @login_required
+    @authenticated
     @accepts(schema=JobLogRecordsSchema, api=api)
     @responds(schema=JobLogRecordSchema(many=True), api=api)
     def post(self, id: int):

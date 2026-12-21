@@ -23,12 +23,12 @@ from typing import Type, cast
 import structlog
 from flask import request
 from flask_accepts import accepts, responds
-from flask_login import login_required
 from flask_restx import Namespace, Resource
 from injector import ClassAssistedBuilder, inject
 from marshmallow import Schema, fields
 from structlog.stdlib import BoundLogger
 
+from dioptra.restapi.authorization.decorators import authenticated
 from dioptra.restapi.db import models
 from dioptra.restapi.v1 import utils
 from dioptra.restapi.v1.entity_types import EntityType
@@ -87,7 +87,7 @@ def generate_resource_drafts_endpoint(
             self._draft_service = draft_service.build(resource_type=resource_type)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @accepts(query_params_schema=DraftGetQueryParameters, api=api)
         @responds(schema=DraftPageSchema, api=api)
         def get(self):
@@ -128,7 +128,7 @@ def generate_resource_drafts_endpoint(
                 show_deleted=parsed_query_params["show_deleted"],
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=request_schema, model_name=model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def post(self):
@@ -181,7 +181,7 @@ def generate_resource_drafts_id_endpoint(
             self._draft_id_service = draft_id_service.build(resource_type=resource_type)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=DraftSchema, api=api)
         def get(self, draftId: int):
             """Gets a Draft for the resource."""
@@ -195,7 +195,7 @@ def generate_resource_drafts_id_endpoint(
                 cast(models.DraftResource, draft), request_schema
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=request_schema, model_name=model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def put(self, draftId: int):
@@ -211,7 +211,7 @@ def generate_resource_drafts_id_endpoint(
                 cast(models.DraftResource, draft), request_schema
             )
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, draftId: int):
             """Deletes a Draft for the resource."""
@@ -266,7 +266,7 @@ def generate_resource_id_draft_endpoint(
             self._id_draft_service = id_draft_service.build(resource_type=resource_type)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=DraftSchema, api=api)
         def get(self, id: int):
             """Gets the Draft for this resource."""
@@ -280,7 +280,7 @@ def generate_resource_id_draft_endpoint(
                 cast(models.DraftResource, draft), request_schema, num_other_drafts
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=request_schema, model_name="Create" + model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def post(self, id: int):
@@ -296,7 +296,7 @@ def generate_resource_id_draft_endpoint(
                 cast(models.DraftResource, draft), request_schema, num_other_drafts
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=ModifyDraftSchema, model_name="Modify" + model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def put(self, id: int):
@@ -312,7 +312,7 @@ def generate_resource_id_draft_endpoint(
                 cast(models.DraftResource, draft), request_schema, num_other_drafts
             )
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, id: int):
             """Deletes the Draft for this resource."""
@@ -371,7 +371,7 @@ def generate_nested_resource_drafts_endpoint(
             )
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @accepts(query_params_schema=DraftGetQueryParameters, api=api)
         @responds(schema=DraftPageSchema, api=api)
         def get(self, id: int):
@@ -411,7 +411,7 @@ def generate_nested_resource_drafts_endpoint(
                 show_deleted=None,
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=request_schema, model_name=model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def post(self, id: int):
@@ -468,7 +468,7 @@ def generate_nested_resource_drafts_id_endpoint(
             self._draft_id_service = draft_id_service.build(resource_type=resource_type)
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=DraftSchema, api=api)
         def get(self, id: int, draftId: int):
             """Gets a Draft for the resource."""
@@ -482,7 +482,7 @@ def generate_nested_resource_drafts_id_endpoint(
                 cast(models.DraftResource, draft), draft_schema=request_schema
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=request_schema, model_name=model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def put(self, id: int, draftId: int):
@@ -496,7 +496,7 @@ def generate_nested_resource_drafts_id_endpoint(
                 cast(models.DraftResource, draft), draft_schema=request_schema
             )
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, id: int, draftId: int):
             """Deletes a Draft for the resource."""
@@ -564,7 +564,7 @@ def generate_nested_resource_id_draft_endpoint(
             )
             super().__init__(*args, **kwargs)
 
-        @login_required
+        @authenticated
         @responds(schema=DraftSchema, api=api)
         def get(self, id: int, **kwargs):
             """Gets the Draft for this resource."""
@@ -588,7 +588,7 @@ def generate_nested_resource_id_draft_endpoint(
                 cast(models.DraftResource, draft), request_schema, num_other_drafts
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=request_schema, model_name="Create" + model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def post(self, id: int, **kwargs):
@@ -614,7 +614,7 @@ def generate_nested_resource_id_draft_endpoint(
                 cast(models.DraftResource, draft), request_schema, num_other_drafts
             )
 
-        @login_required
+        @authenticated
         @accepts(schema=ModifyDraftSchema, model_name="Modify" + model_name, api=api)
         @responds(schema=DraftSchema, api=api)
         def put(self, id: int, **kwargs):
@@ -643,7 +643,7 @@ def generate_nested_resource_id_draft_endpoint(
                 cast(models.DraftResource, draft), request_schema, num_other_drafts
             )
 
-        @login_required
+        @authenticated
         @responds(schema=IdStatusResponseSchema, api=api)
         def delete(self, id: int, **kwargs):
             """Deletes the Draft for this resource."""
