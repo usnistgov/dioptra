@@ -121,7 +121,11 @@ def test_parse_search_text_allows_punctuation() -> None:
         (["tes\\?t"], False, "tes?t"),
         (['tes\\"t'], False, 'tes"t'),
         (["tes't"], False, "tes't"),
+        (["tes\\'t"], False, "tes't"),
+        (["tes\\:t"], False, "tes:t"),
+        (["tes\\,t"], False, "tes,t"),
         (["tes\\nt"], False, "tes\nt"),
+        (["tes\\\\nt"], False, "tes\\nt"),
         (["tes't"], True, "%tes't%"),
         (["test", "value"], False, "testvalue"),
         (["test", "value"], True, "%test%value%"),
@@ -131,6 +135,22 @@ def test_construct_sql_search_value(
     term_list: list[str], fuzzy: bool, expected: str
 ) -> None:
     assert construct_sql_search_value(search_term=term_list, fuzzy=fuzzy) == expected
+
+
+@pytest.mark.parametrize(
+    "search_text, expected",
+    [
+        ("name:'it\\'s'", "it's"),
+        ("name:a\\:b", "a:b"),
+        ("name:a\\,b", "a,b"),
+        ("name:a\\\\n", "a\\n"),
+    ],
+)
+def test_parsed_escapes_are_removed_from_search_value(
+    search_text: str, expected: str
+) -> None:
+    (parsed,) = parse_search_text(search_text=search_text)
+    assert construct_sql_search_value(search_term=parsed["value"]) == expected
 
 
 def test_construct_sql_query_filters() -> None:

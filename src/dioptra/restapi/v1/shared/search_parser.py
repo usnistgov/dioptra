@@ -24,6 +24,7 @@ provides support for constructing sqlalchemy WHERE clauses from a parsed query.
 See test_grammar in unit tests for example grammar usage
 """
 
+import re
 from typing import Any
 
 import pyparsing as pp
@@ -139,6 +140,17 @@ def parse_search_text(search_text: str) -> list[dict]:
     return formatted_result
 
 
+_ESCAPE_SEQUENCE = re.compile(r"\\([\\?*\"'n:,])")
+
+
+def _unescape(text: str) -> str:
+    """Replace each escape sequence in a single pass so that an escaped backslash
+    is not read as the start of another escape."""
+    return _ESCAPE_SEQUENCE.sub(
+        lambda match: "\n" if match.group(1) == "n" else match.group(1), text
+    )
+
+
 def construct_sql_search_value(search_term: list[str], fuzzy: bool = False) -> str:
     """
     Constructs a search value for a SQL query from a tokenized list by replacing
@@ -156,12 +168,7 @@ def construct_sql_search_value(search_term: list[str], fuzzy: bool = False) -> s
     search_term = [text.replace("_", r"/_") for text in search_term]
     search_term = ["%" if text == "*" else text for text in search_term]
     search_term = ["_" if text == "?" else text for text in search_term]
-    search_term = [text.replace(r"\\", "\\") for text in search_term]
-    search_term = [text.replace(r"\*", "*") for text in search_term]
-    search_term = [text.replace(r"\?", "?") for text in search_term]
-    search_term = [text.replace(r"\"", '"') for text in search_term]
-    search_term = [text.replace(r"'", "'") for text in search_term]
-    search_term = [text.replace(r"\n", "\n") for text in search_term]
+    search_term = [_unescape(text) for text in search_term]
     if fuzzy:
         return "%" + "%".join(search_term) + "%"
     else:
