@@ -469,6 +469,8 @@ value.
 Additional rules include:
 
 - All artifacts *must* have one or more outputs.
+- An artifact input parameter name *must not* be the same as a global parameter name
+  or a step name, since a reference does not say which of them it means.
 
 
 Graph

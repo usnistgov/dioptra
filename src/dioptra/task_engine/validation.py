@@ -248,29 +248,34 @@ def _check_string_keys(experiment_desc: Mapping[str, Any]) -> list[ValidationIss
 
 def _check_name_collisions(experiment_desc: Mapping[str, Any]) -> list[ValidationIssue]:
     """
-    Check whether any graph step names collide with any parameter names.
+    Check whether any global parameter, graph step and artifact input names
+    collide with each other.  A reference names one of them without saying
+    which kind it is, so a name shared by two kinds is ambiguous.
 
     Args:
         experiment_desc: The experiment description, as parsed YAML or
             equivalent
 
     Returns:
-        A list of ValidationIssue objects; will be an empty list if the
-        experiment description was valid.
+        A list of ValidationIssue objects; will be an empty list if no names
+        collide.
     """
 
     param_names = set(experiment_desc.get("parameters", []))
     step_names = set(experiment_desc["graph"])
-
-    collisions = param_names & step_names
+    artifact_names = set(experiment_desc.get("artifact_inputs", []))
 
     issues = []
-    if collisions:
-        message = "Some parameters and steps have the same name: " + ", ".join(
-            collisions
-        )
-        issue = ValidationIssue(IssueType.SEMANTIC, IssueSeverity.ERROR, message)
-        issues.append(issue)
+    for kinds, collisions in (
+        ("parameters and steps", param_names & step_names),
+        ("parameters and artifact inputs", param_names & artifact_names),
+        ("steps and artifact inputs", step_names & artifact_names),
+    ):
+        if collisions:
+            names = ", ".join(sorted(map(str, collisions)))
+            message = f"Some {kinds} have the same name: {names}"
+            issue = ValidationIssue(IssueType.SEMANTIC, IssueSeverity.ERROR, message)
+            issues.append(issue)
 
     return issues
 
