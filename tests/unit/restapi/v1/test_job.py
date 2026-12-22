@@ -1855,6 +1855,33 @@ def test_get_logs_all(dioptra_client, registered_jobs, registered_job_logs):
     }
 
 
+def test_get_logs_search_with_special_characters(
+    client, registered_jobs, registered_job_logs
+):
+    """Test that job logs can be searched for values containing "_" and "/".
+
+    The search parser escapes "_", "%" and "/" for SQL LIKE with "/", so the query
+    must declare "/" as the escape character for these searches to match.
+    """
+    job_resource_id = registered_jobs["job1"]["id"]
+    dioptra_client_logs_url = f"/api/v1/jobs/{job_resource_id}/log"
+
+    resp = client.get(
+        dioptra_client_logs_url,
+        query_string={"search": "logger_name:hello_world.tasks"},
+    )
+    assert resp.status_code == 200
+    assert [log["loggerName"] for log in resp.get_json()["data"]] == [
+        "hello_world.tasks"
+    ]
+
+    resp = client.get(
+        dioptra_client_logs_url, query_string={"search": "logger_name:*_world.tasks"}
+    )
+    assert resp.status_code == 200
+    assert len(resp.get_json()["data"]) == len(registered_job_logs)
+
+
 def test_get_logs_page(dioptra_client, registered_jobs, registered_job_logs):
     job = registered_jobs["job1"]
     job_resource_id = job["id"]

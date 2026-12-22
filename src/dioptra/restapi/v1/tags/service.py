@@ -39,7 +39,7 @@ from dioptra.restapi.v1.shared.search_parser import construct_sql_query_filters
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 SEARCHABLE_FIELDS: Final[dict[str, Any]] = {
-    "name": lambda x: models.Tag.name.like(x),
+    "name": lambda x: models.Tag.name.like(x, escape="/"),
 }
 SORTABLE_FIELDS: Final[dict[str, Any]] = {
     "name": models.Tag.name,
