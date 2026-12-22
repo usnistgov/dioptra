@@ -20,15 +20,17 @@
       />
     </q-chip>
   </div>
-  <div class="row q-gutter-xl">
-    <div :class="`${isLarge ? 'col-12' : 'col-4'}`">
+  <div class="row q-col-gutter-lg">
+    <div
+      class="col-12 col-lg-4"
+      :class="{ 'col-md-6': artifact.isDir }"
+      style="min-width: min(100%, calc(220px + 20vw))"
+    >
       <h2 class="q-mt-lg">Details</h2>
-      <div class="inline-block">
+      <div class="scroll-x">
         <KeyValueTable
           :rows="rows"
           :disabled="showHistory"
-          firstColumnMinWidth="205px"
-          :secondColumnFullWidth="isLarge || !artifact.isDir ? false : true"
         >
           <template #description="{}">
             {{ artifact.description }}
@@ -164,7 +166,7 @@
             </div>
           </template>
         </KeyValueTable>
-        <div :class="`q-mt-lg float-right`">
+        <div :class="`q-mt-md float-right`">
           <q-btn
             outline
             color="primary"
@@ -184,8 +186,7 @@
     </div>
     <div
       v-if="artifact.isDir"
-      :class="isLarge ? 'col-6' : 'col-3'"
-      class="column"
+      class="column col-12 col-md-6 col-lg-4"
     >
       <h2 class="q-mt-lg">Directory</h2>
       <q-card
@@ -260,7 +261,7 @@
         </q-card-section>
       </q-card>
     </div>
-    <div class="col column">
+    <div class="column col-12 col-lg">
       <h2 class="q-mt-lg">File Preview</h2>
       <q-card
         class="col"
@@ -360,8 +361,6 @@ import ResourcePicker from "@/components/ResourcePicker.vue";
 import ResourceBadge from "@/components/ResourceBadge.vue";
 
 const $q = useQuasar();
-
-const isLarge = inject("isLarge");
 
 const store = useLoginStore();
 

@@ -20,7 +20,7 @@ from typing import Any, Type
 
 import structlog
 from injector import inject
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from structlog.stdlib import BoundLogger
 
 from dioptra.restapi.db import db, models
@@ -57,6 +57,8 @@ class ResourceSnapshotsService(object):
         page_index: int,
         page_length: int,
         error_if_not_found: bool = False,
+        *,
+        extra_filters: tuple[ColumnElement[bool], ...] = (),
         **kwargs,
     ) -> tuple[list[dict[str, Any]], int] | None:
         """Fetch a list of snapshots of a resource.
@@ -68,6 +70,7 @@ class ResourceSnapshotsService(object):
             page_length: The maximum number of snapshots to be returned.
             error_if_not_found: If True, raise an error if the resource is not found.
                 Defaults to False.
+            extra_filters: Additional conditions applied before counting and paging.
 
         Returns:
             The list of resource snapshots of the resource object if found, otherwise
@@ -94,7 +97,7 @@ class ResourceSnapshotsService(object):
 
             return None
 
-        filters = []
+        filters = list(extra_filters)
 
         if search_string:
             filters.append(
