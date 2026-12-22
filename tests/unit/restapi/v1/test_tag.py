@@ -299,6 +299,23 @@ def test_tag_search_query(
     )
 
 
+def test_tag_search_query_with_underscore(
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_tags: dict[str, Any],
+) -> None:
+    """Test that a tag name containing an underscore can be searched for exactly.
+
+    The search parser escapes "_" for SQL LIKE with "/", so the query must declare
+    "/" as the escape character for "name:tag_one" to match the tag "tag_one".
+    """
+    assert_retrieving_tags_works(
+        dioptra_client,
+        expected=[registered_tags["tag1"]],
+        search="name:tag_one",
+    )
+
+
 def test_cannot_register_existing_tag_name(
     dioptra_client: DioptraClient[DioptraResponseProtocol],
     auth_account: dict[str, Any],

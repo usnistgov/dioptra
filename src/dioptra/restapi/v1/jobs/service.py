@@ -80,9 +80,9 @@ LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
 SEARCHABLE_FIELDS: Final[dict[str, Any]] = {
-    "description": lambda x: models.Job.description.like(x),
-    "status": lambda x: models.Job.status.like(x),
-    "timeout": lambda x: models.Job.timeout.like(x),
+    "description": lambda x: models.Job.description.like(x, escape="/"),
+    "status": lambda x: models.Job.status.like(x, escape="/"),
+    "timeout": lambda x: models.Job.timeout.like(x, escape="/"),
     "tag": lambda x: models.Job.tags.any(models.Tag.name.like(x, escape="/")),
 }
 SORTABLE_FIELDS: Final[dict[str, Any]] = {
@@ -96,9 +96,9 @@ SORTABLE_FIELDS: Final[dict[str, Any]] = {
     "queue": models.Queue.name,
 }
 SEARCHABLE_LOG_FIELDS: Final[dict[str, Any]] = {
-    "severity": lambda x: models.JobLog.severity.like(x),
-    "message": lambda x: models.JobLog.message.like(x),
-    "logger_name": lambda x: models.JobLog.logger_name.like(x),
+    "severity": lambda x: models.JobLog.severity.like(x, escape="/"),
+    "message": lambda x: models.JobLog.message.like(x, escape="/"),
+    "logger_name": lambda x: models.JobLog.logger_name.like(x, escape="/"),
 }
 SORTABLE_LOG_FIELDS: Final[dict[str, Any]] = {
     "severity": models.JobLog.severity,
