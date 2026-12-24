@@ -119,25 +119,19 @@ class JobRepository:
 
         self.session.add(job)
 
-    def create_snapshot(
-        self,
-        job: Job,
-        *,
-        creator_deletion_policy: DeletionPolicy = DeletionPolicy.NOT_DELETED,
-    ) -> None:
+    def create_snapshot(self, job: Job) -> None:
         """
         Create a new job snapshot.
 
         Args:
             job: A Job object with the desired snapshot settings
-            creator_deletion_policy: Whether the snapshot creator may be deleted.
 
         Raises:
             EntityDoesNotExistError: if the job resource or snapshot creator
                 user does not exist
             EntityExistsError: if the snapshot already exists
             EntityDeletedError: if the job is deleted, or the snapshot creator
-                user is deleted and excluded by policy
+                user is deleted
             UserNotInGroupError: if the snapshot creator user is not a member
                 of the group who owns the job
             MismatchedResourceTypeError: if the snapshot or resource's type is
@@ -150,12 +144,7 @@ class JobRepository:
         #   owns the resource.  I think this will become more complicated when
         #   we implement shares and permissions.
 
-        utils.assert_can_create_snapshot(
-            self.session,
-            job,
-            EntityType.JOB,
-            creator_deletion_policy=creator_deletion_policy,
-        )
+        utils.assert_can_create_snapshot(self.session, job, EntityType.JOB)
 
         # Assume that the new snapshot's created_on timestamp is later than the
         # current latest timestamp?
