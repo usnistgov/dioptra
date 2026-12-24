@@ -98,6 +98,70 @@ test("edit entrypoint", async ({ page }) => {
   await expect(page).toHaveURL(/\/entrypoints$/);
 });
 
+test("autosave entrypoint edits and flag the draft when a newer snapshot is published", async ({ page }) => {
+  const name = `e2e_entrypoint_${Date.now()}`;
+  await ensureLoggedInAsTestUser(page);
+  const queue = await createQueue(page, `${name}_queue`);
+  const entrypoint = await createEntrypoint(page, name, queue.name);
+  const path = `/entrypoints/${entrypoint.id}`;
+  const endpoint = `**/api/v1${path}/draft`;
+  const description = page.getByRole("textbox", { name: "Description:" });
+  const submit = page.getByRole("button", { name: "Submit EntryPoint" });
+  const saved = page.getByText("Saved to Revision Draft");
+
+  await page.clock.install();
+  await page.goto(path);
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await page.clock.pauseAt(new Date(Date.now() + 2000));
+  await expect(submit).toBeDisabled();
+
+  await description.fill("Draft description");
+  await page.clock.fastForward(700);
+  const taskGraph = "updated_step:\n  task: e2e_task";
+  await page.locator(".cm-content").first().fill(taskGraph);
+  await page.clock.fastForward(999);
+  await expect(page.getByText("Autosaving to Revision Draft")).toBeHidden();
+  const created = page.waitForResponse(endpoint);
+  await page.clock.fastForward(1);
+  const response = await created;
+  expect(response.ok(), await response.text()).toBe(true);
+  expect(response.request().method()).toBe("POST");
+  const content = {
+    name,
+    description: "Draft description",
+    taskGraph,
+    artifactGraph: "",
+    parameters: [],
+    artifactParameters: [],
+    queues: [queue.id],
+  };
+  expect(response.request().postDataJSON()).toEqual(content);
+  await expect(page.getByText("Autosaving to Revision Draft")).toBeVisible();
+  await page.clock.fastForward(1000);
+  await expect(saved).toBeVisible();
+  await expect(submit).toBeEnabled();
+
+  await description.fill("Updated draft");
+  await expect(saved).toBeHidden();
+  const updated = page.waitForResponse(endpoint);
+  await page.clock.fastForward(1000);
+  const update = await updated;
+  expect(update.ok(), await update.text()).toBe(true);
+  expect(update.request().method()).toBe("PUT");
+  expect(update.request().postDataJSON()).toEqual({
+    resourceSnapshot: entrypoint.snapshot,
+    resourceData: { ...content, description: "Updated draft" },
+  });
+
+  await page.clock.resume();
+  await submit.click();
+  await expect(page).toHaveURL("/entrypoints");
+  await page.goto(path);
+  await expect(page.getByText("Revision Draft not saved off latest snapshot")).toBeVisible();
+  await page.getByText("View History", { exact: true }).click();
+  await expect(page.getByText(`(based on snapshot ${entrypoint.snapshot})`)).toBeVisible();
+});
+
 test("save edits before converting an entrypoint revision draft", async ({ page }) => {
   const entrypointName = `e2e_entrypoint_${Date.now()}`;
   const queueName = `${entrypointName}_queue`;

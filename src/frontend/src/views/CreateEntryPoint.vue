@@ -21,6 +21,10 @@
           color="orange"
         />
       </q-chip>
+      <RevisionDraftStatus
+        v-if="mode === 'editResource'"
+        :status="autosaveStatus"
+      />
     </div>
     <div>
       <q-btn
@@ -671,6 +675,7 @@ import { useFormUtils } from "@/services/formUtils";
 import * as api from "@/services/dataApi";
 import * as notify from "../notify";
 import PageTitle from "@/components/PageTitle.vue";
+import RevisionDraftStatus from "@/components/RevisionDraftStatus.vue";
 import TableComponent from "@/components/TableComponent.vue";
 import LeaveFormDialog from "@/dialogs/LeaveFormDialog.vue";
 import ReturnToFormDialog from "@/dialogs/ReturnToFormDialog.vue";
@@ -682,7 +687,8 @@ import AssignPluginsDropdown from "@/components/AssignPluginsDropdown.vue";
 import ResourcePicker from "@/components/ResourcePicker.vue";
 import YAML from "yaml";
 
-const { mode, getData, submitForm, createDraft, convertToResource, deleteItem, getTitle } = useFormUtils();
+const { mode, getData, autosaveRevisionDraft, submitForm, createDraft, convertToResource, deleteItem, getTitle } =
+  useFormUtils();
 
 const route = useRoute();
 
@@ -713,6 +719,8 @@ const entryPoint = ref({
   plugins: [],
   artifactPlugins: [],
 });
+
+const autosaveStatus = autosaveRevisionDraft("entrypoints", entryPoint, prepareEntrypointContent);
 
 const ORIGINAL_COPY = {
   name: "",
@@ -969,9 +977,19 @@ async function validateForSubmit() {
 
 async function submit() {
   if (!(await validateForSubmit())) return;
-  await submitForm("entrypoints", prepareEntrypointSubmitPayload(), () => {
-    confirmLeave.value = true;
-  });
+  await submitForm(
+    "entrypoints",
+    prepareEntrypointSubmitPayload(),
+    () => {
+      confirmLeave.value = true;
+    },
+    mode.value === "editResource" ? handleSubmitError : undefined,
+  );
+}
+
+async function handleSubmitError(err) {
+  showValidationError(err, "Failed to save Entrypoint");
+  await refreshPluginLatestState();
 }
 
 async function submitDraft() {
@@ -1006,16 +1024,15 @@ async function convertDraft() {
 }
 
 function prepareEntrypointSubmitPayload() {
-  const payload = prepareEntrypointPayload();
   if (mode.value === "createRevisionDraft" || mode.value === "editRevisionDraft") {
-    delete payload.pluginSnapshotIds;
-    delete payload.artifactPluginSnapshotIds;
+    return { ...prepareEntrypointContent(), resourceSnapshot: entryPoint.value.resourceSnapshot };
   }
-  return payload;
+  return prepareEntrypointPayload();
 }
 
-function prepareEntrypointPayload(candidate = entryPoint.value) {
-  const payload = {
+// Revision drafts save the form content and inherit plugin versions from the base snapshot.
+function prepareEntrypointContent(candidate = entryPoint.value) {
+  return {
     name: candidate.name,
     description: candidate.description,
     taskGraph: candidate.taskGraph,
@@ -1034,6 +1051,10 @@ function prepareEntrypointPayload(candidate = entryPoint.value) {
     })),
     queues: (candidate.queues ?? []).map((queue) => queue.id),
   };
+}
+
+function prepareEntrypointPayload(candidate = entryPoint.value) {
+  const payload = prepareEntrypointContent(candidate);
   if (route.params.id === "new") {
     payload.group = candidate.group;
   }
@@ -1078,25 +1099,6 @@ async function refreshPluginLatestState() {
       }
     }),
   );
-}
-
-async function addOrModifyEntrypoint() {
-  const submitObject = prepareEntrypointPayload();
-  try {
-    if (route.params.id === "new") {
-      await api.addItem("entrypoints", submitObject);
-      store.savedForms.entrypoints = null;
-      notify.success(`Successfully created '${entryPoint.value.name}'`);
-    } else {
-      await api.updateItem("entrypoints", route.params.id, submitObject);
-      notify.success(`Successfully updated '${entryPoint.value.name}'`);
-    }
-    confirmLeave.value = true;
-    router.push("/entrypoints");
-  } catch (err) {
-    showValidationError(err, "Failed to save Entrypoint");
-    await refreshPluginLatestState();
-  }
 }
 
 watch(

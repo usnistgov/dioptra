@@ -374,14 +374,24 @@ export async function updateDraft<T extends keyof UpdateParams>(type: T, draftId
   return await axios.put(`/api/${type}/drafts/${draftId}`, params);
 }
 
-export async function createRevisionDraft<T extends keyof UpdateParams>(type: T, id: number, params: UpdateParams[T]) {
+// Entrypoint revision drafts inherit plugin versions from the base snapshot.
+export type RevisionDraftParams<T extends keyof UpdateParams> = Omit<
+  UpdateParams[T],
+  "pluginSnapshotIds" | "artifactPluginSnapshotIds"
+>;
+
+export async function createRevisionDraft<T extends keyof UpdateParams>(
+  type: T,
+  id: number,
+  params: RevisionDraftParams<T>,
+) {
   return await axios.post(`/api/${type}/${id}/draft`, params);
 }
 
 export async function updateRevisionDraft<T extends keyof UpdateParams>(
   type: T,
   id: number,
-  params: { resourceSnapshot: number; resourceData: UpdateParams[T] },
+  params: { resourceSnapshot: number; resourceData: RevisionDraftParams<T> },
 ) {
   return await axios.put(`/api/${type}/${id}/draft`, params);
 }

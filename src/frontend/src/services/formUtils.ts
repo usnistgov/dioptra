@@ -1,4 +1,4 @@
-import { computed, type Ref } from "vue";
+import { computed, ref, type Ref, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import * as api from "@/services/dataApi";
 import * as notify from "../notify";
@@ -12,6 +12,17 @@ type FormRow = {
 };
 
 type FormMode = "createResource" | "editResource" | "editDraft" | "createRevisionDraft" | "editRevisionDraft";
+
+export type AutosaveStatus = "idle" | "waiting" | "saving" | "saved" | "failed" | "outdated";
+
+const MIN_AUTOSAVE_SPINNER_MS = 1000;
+
+type EditableResource = {
+  id?: number;
+  snapshot?: number;
+  hasDraft?: boolean;
+  deleted?: boolean;
+};
 
 export function useFormUtils(selected?: Ref<FormRow[]>) {
   const router = useRouter();
@@ -58,7 +69,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
     if (mode.value === "editResource" || mode.value === "editDraft") {
       try {
         const res = await api.getItem(type, Number(route.params.id), mode.value === "editDraft");
-        console.log('getDraft = ', res.data)
+        console.log("getDraft = ", res.data);
         return res.data;
       } catch (err) {
         const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
@@ -70,7 +81,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
     if (mode.value === "editRevisionDraft") {
       try {
         const res = await api.getRevisionDraft(type, Number(route.params.id));
-        console.log('getRevision = ', res.data)
+        console.log("getRevision = ", res.data);
         return res.data;
       } catch (err) {
         const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
@@ -91,10 +102,118 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
     );
   }
 
+  function autosaveRevisionDraft<T extends keyof api.UpdateParams>(
+    type: T,
+    resource: Ref<EditableResource>,
+    preparePayload?: () => api.RevisionDraftParams<T>,
+  ): Ref<AutosaveStatus> {
+    const status = ref<AutosaveStatus>("idle");
+    if (mode.value !== "editResource") return status;
+
+    // Complex forms can map their selections to IDs. Only watch fields the draft can save.
+    const draftFields = preparePayload ? computed(() => preparePayload()) : resource;
+    let loadedResource: EditableResource | undefined;
+
+    // Keep draft state separate so autosaving doesn't change the form or its Submit button.
+    const draftSnapshot = ref<number>();
+    let saving: Promise<AutosaveStatus> | undefined;
+
+    async function checkDraftSnapshot(current: EditableResource): Promise<void> {
+      draftSnapshot.value = undefined;
+      if (!current.id || !current.hasDraft || store.showRightDrawer) return;
+
+      try {
+        // Read only the draft's base snapshot. Keep the published values in the form.
+        const { data } = await api.getRevisionDraft(type, current.id);
+        // A save or a different resource may have loaded while the lookup was running.
+        if (resource.value === current && draftSnapshot.value === undefined) {
+          draftSnapshot.value = data.resourceSnapshot;
+        }
+      } catch {
+        if (resource.value === current && draftSnapshot.value === undefined) {
+          notify.error("Could not check the revision draft's base snapshot.");
+        }
+      }
+    }
+
+    async function save(): Promise<AutosaveStatus> {
+      const current = resource.value;
+      const { id, snapshot, hasDraft, deleted } = current;
+      if (!id || !snapshot || deleted || store.showRightDrawer) return "idle";
+
+      const resourceData = filterPayload(type, draftFields.value) as api.RevisionDraftParams<T>;
+      status.value = "saving";
+      // Run the timer alongside the request so slow saves don't get an extra delay.
+      const minimumDisplay = new Promise<void>((resolve) => setTimeout(resolve, MIN_AUTOSAVE_SPINNER_MS));
+      try {
+        const { data } =
+          hasDraft || draftSnapshot.value !== undefined
+            ? await api.updateRevisionDraft(type, id, { resourceSnapshot: snapshot, resourceData })
+            : await api.createRevisionDraft(type, id, resourceData);
+        if (resource.value === current) draftSnapshot.value = data.resourceSnapshot ?? snapshot;
+        await minimumDisplay;
+        return "saved";
+      } catch (err) {
+        await minimumDisplay;
+        const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
+        if (status.value === "saving") notify.error(message ?? "Could not autosave the revision draft.");
+        return "failed";
+      }
+    }
+
+    watch(
+      draftFields,
+      (_fields, _previous, onCleanup) => {
+        // Loading a resource or history snapshot replaces the object. Edits change its fields.
+        const current = resource.value;
+        if (current !== loadedResource) {
+          loadedResource = current;
+          status.value = "idle";
+          void checkDraftSnapshot(current);
+          return;
+        }
+
+        status.value = "waiting";
+        let cancelled = false;
+        let timer = setTimeout(async () => {
+          // Wait for any earlier save so a slow create can't cause a second create.
+          await saving;
+          if (cancelled) return;
+          saving = save();
+          const result = await saving;
+
+          // An older request can't confirm that a newer edit was saved.
+          if (cancelled) return;
+          status.value = result;
+          if (result === "saved") {
+            timer = setTimeout(() => {
+              status.value = "idle";
+            }, 2000);
+          }
+        }, 1000);
+
+        // A new edit or leaving the form cancels the debounce or confirmation timer.
+        onCleanup(() => {
+          cancelled = true;
+          clearTimeout(timer);
+        });
+      },
+      { deep: true, immediate: true },
+    );
+
+    // The warning fills the space between save messages, including during the debounce.
+    return computed(() => {
+      if (status.value !== "idle" && status.value !== "waiting") return status.value;
+      if (draftSnapshot.value != null && draftSnapshot.value !== resource.value.snapshot) return "outdated";
+      return status.value;
+    });
+  }
+
   async function submitForm<T extends keyof api.CreateParams>(
     type: T,
     data: (api.CreateParams[T] | api.UpdateParams[T]) & { resourceSnapshot?: number | null },
     onSaved?: () => void,
+    onError?: (error: unknown) => Promise<void>,
   ): Promise<void> {
     const payload = filterPayload(type, data);
 
@@ -112,7 +231,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
           res = await api.updateDraft(type, Number(route.params.id), payload as api.UpdateParams[T]);
           break;
         case "createRevisionDraft":
-          res = await api.createRevisionDraft(type, Number(route.params.id), payload as api.UpdateParams[T]);
+          res = await api.createRevisionDraft(type, Number(route.params.id), payload as api.RevisionDraftParams<T>);
           break;
         case "editRevisionDraft": {
           const { resourceSnapshot, ...resourceData } = payload;
@@ -122,7 +241,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
           }
           res = await api.updateRevisionDraft(type, Number(route.params.id), {
             resourceSnapshot,
-            resourceData: resourceData as api.UpdateParams[T],
+            resourceData: resourceData as api.RevisionDraftParams<T>,
           });
           break;
         }
@@ -141,6 +260,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
         query: mode.value === "editDraft" ? { tab: "drafts" } : {},
       });
     } catch (err) {
+      if (onError) return onError(err);
       const message = isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
       notify.error(message ?? "Could not submit form.");
     }
@@ -191,7 +311,7 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
 
           await api.updateRevisionDraft(type, Number(route.params.id), {
             resourceSnapshot,
-            resourceData: resourceData as api.UpdateParams[T],
+            resourceData: resourceData as api.RevisionDraftParams<T>,
           });
         } else {
           await api.updateDraft(type, draftId, resourceData as api.UpdateParams[T]);
@@ -254,5 +374,15 @@ export function useFormUtils(selected?: Ref<FormRow[]>) {
     }
   }
 
-  return { mode, openFormPage, getData, submitForm, createDraft, convertToResource, deleteItem, getTitle };
+  return {
+    mode,
+    openFormPage,
+    getData,
+    autosaveRevisionDraft,
+    submitForm,
+    createDraft,
+    convertToResource,
+    deleteItem,
+    getTitle,
+  };
 }

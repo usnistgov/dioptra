@@ -21,6 +21,10 @@
           color="orange"
         />
       </q-chip>
+      <RevisionDraftStatus
+        v-if="mode === 'editResource'"
+        :status="autosaveStatus"
+      />
     </div>
     <div>
       <q-btn
@@ -158,6 +162,7 @@
 
 <script setup>
 import PageTitle from "@/components/PageTitle.vue";
+import RevisionDraftStatus from "@/components/RevisionDraftStatus.vue";
 import { ref, computed, onMounted, inject, watch } from "vue";
 import { useLoginStore } from "@/stores/LoginStore.ts";
 import { useRoute, useRouter, onBeforeRouteLeave } from "vue-router";
@@ -168,7 +173,8 @@ import DeleteDialog from "@/dialogs/DeleteDialog.vue";
 const store = useLoginStore();
 const route = useRoute();
 const router = useRouter();
-const { mode, getData, submitForm, createDraft, convertToResource, deleteItem, getTitle } = useFormUtils();
+const { mode, getData, autosaveRevisionDraft, submitForm, createDraft, convertToResource, deleteItem, getTitle } =
+  useFormUtils();
 const isMobile = inject("isMobile");
 const isMedium = inject("isMedium");
 const darkMode = inject("darkMode");
@@ -178,6 +184,9 @@ const queue = ref({
   group: store.loggedInGroup.id,
   description: "",
 });
+
+// Save edits to the revision draft in the background. Submit still updates the queue itself.
+const autosaveStatus = autosaveRevisionDraft("queues", queue);
 
 const copyAtEditStart = ref();
 
