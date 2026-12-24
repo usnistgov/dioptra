@@ -751,7 +751,3 @@ def apply_related_sort_join(stmt: sa.Select, sort_by: str | None) -> sa.Select:
             == QueueJob.queue_resource_snapshot_id,
         )
     return stmt
-
-
-def apply_severity_filter(stmt: sa.Select, severity: list[str]):
-    return stmt.select(JobLog).where(JobLog.severity.in_(severity))
