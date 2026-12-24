@@ -47,8 +47,15 @@
       </q-tr>
     </template>
     <template #body="bodyProps">
-      <!-- bodyProps.row[field] - field needs to be unique ID, pass this in as a prop, or just use id -->
+      <!-- Vue needs a unique key for each slot, even when it renders no draft row. -->
+      <slot
+        v-if="$slots['before-row']"
+        :key="`before-row-${bodyProps.key}`"
+        name="before-row"
+        :row="bodyProps.row"
+      />
       <q-tr
+        :key="`row-${bodyProps.key}`"
         :class="`
           cursor-pointer 
           ${getSelectedColor(bodyProps.selected)}
@@ -250,6 +257,7 @@
       </q-tr>
       <q-tr
         v-show="bodyProps.expand"
+        :key="`expanded-${bodyProps.key}`"
         :props="bodyProps"
         :class="`${highlightRow(bodyProps)} ${disableRow(bodyProps)}`"
         no-hover
@@ -326,7 +334,7 @@
 
 <script setup>
 import { ref, watch, computed, onMounted, onBeforeUnmount, nextTick } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useLoginStore } from "@/stores/LoginStore";
 import { useQuasar } from "quasar";
 import ResourceBadgeList from "@/components/ResourceBadgeList.vue";
@@ -422,6 +430,7 @@ const finalColumns = computed(() => {
 
 const $q = useQuasar();
 const route = useRoute();
+const router = useRouter();
 const loginStore = useLoginStore();
 
 const darkMode = computed(() => {
@@ -477,8 +486,14 @@ function deleteResource(tableProps) {
   emit("delete");
 }
 
-watch(showDrafts, (newVal, oldVal) => {
-  if (newVal !== oldVal) selected.value = [];
+watch(showDrafts, (drafts) => {
+  selected.value = [];
+  if (!props.showToggleDraft) return;
+
+  void router.replace({
+    query: { ...route.query, tab: drafts ? "drafts" : undefined },
+    hash: route.hash,
+  });
 });
 
 watch(

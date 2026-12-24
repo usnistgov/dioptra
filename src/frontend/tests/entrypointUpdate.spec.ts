@@ -89,6 +89,11 @@ async function mockEditor(
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
+    // Draft writes must not publish edits or consume a simulated resource validation failure.
+    if (path === "/api/v1/entrypoints/101/draft") {
+      await route.fulfill({ json: { resourceSnapshot: current.snapshot } });
+      return;
+    }
     if (request.method() !== "GET") {
       mutations.push({
         method: request.method(),

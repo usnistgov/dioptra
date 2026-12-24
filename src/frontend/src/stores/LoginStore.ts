@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
+import type { ResourceType } from "@/services/dataApi";
 
 export const useLoginStore = defineStore("login", () => {
   // ref()'s are state properties
@@ -136,7 +137,7 @@ export const useLoginStore = defineStore("login", () => {
     { name: "Mila", id: "20", read: true, write: false, shareRead: true, shareWrite: true, admin: false, owner: false },
   ]);
 
-  const savedForms = ref({
+  const savedForms = ref<Partial<Record<ResourceType, unknown>>>({
     jobs: {},
     files: {},
   });

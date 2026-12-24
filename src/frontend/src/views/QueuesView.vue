@@ -16,7 +16,7 @@
     :loading="isLoading"
     :showDeletedToggle="!showDrafts"
     @delete="showDeleteDialog = true"
-    @open="openQueue($event)"
+    @open="openFormPage($event, 'queues')"
     @request="getData"
     @editTags="
       (row) => {
@@ -26,15 +26,38 @@
     "
     @create="router.push('/queues/new')"
   >
-    <template #body-cell-hasDraft="cellProps">
+    <template #body-cell-hasDraft="{ row }">
       <q-btn
-        v-show="!cellProps.row.deleted"
+        v-show="!row.deleted"
         round
         size="sm"
-        :icon="cellProps.row.hasDraft ? 'edit' : 'add'"
-        :color="cellProps.row.hasDraft ? 'primary' : 'grey-5'"
-        @click.stop="router.push(`/queues/${cellProps.row.id}/resourceDraft/${cellProps.row.hasDraft ? '' : 'new'}`)"
-      />
+        :icon="row.hasDraft ? 'edit' : 'add'"
+        :color="row.hasDraft ? 'primary' : 'grey-5'"
+        :aria-label="row.hasDraft ? 'Edit Revision Draft' : 'Create Revision Draft'"
+        @click.stop="openRevisionDraft(row)"
+        @contextmenu.stop
+      >
+        <q-menu context-menu>
+          <q-list dense>
+            <q-item
+              v-close-popup
+              clickable
+              @click="openRevisionDraft(row)"
+            >
+              <q-item-section>
+                {{ row.hasDraft ? "Open Revision Draft" : "Create Revision Draft" }}
+              </q-item-section>
+            </q-item>
+            <q-item
+              v-close-popup
+              clickable
+              @click="openRevisionDraft(row, true)"
+            >
+              <q-item-section>Open in New Tab</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
     </template>
   </TableComponent>
 
@@ -58,9 +81,11 @@ import TableComponent from "@/components/TableComponent.vue";
 import DeleteDialog from "@/dialogs/DeleteDialog.vue";
 import AssignTagsDialog from "@/dialogs/AssignTagsDialog.vue";
 import PageTitle from "@/components/PageTitle.vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import { useFormUtils } from "@/services/formUtils";
 import { useTableUtils } from "@/services/useTableUtils";
 
+const route = useRoute();
 const router = useRouter();
 
 const showTagsDialog = ref(false);
@@ -75,25 +100,23 @@ const columns = [
   { name: "tags", label: "Tags", align: "left", field: "tags", sortable: false },
 ];
 
-const draftColumns = [
-  { name: "id", label: "ID", align: "left", field: "id", sortable: false },
-  { name: "name", label: "Name", align: "left", field: "name", sortable: true },
-  { name: "description", label: "Description", align: "left", field: "description", sortable: true },
-  { name: "createdOn", label: "Created On", align: "left", field: "createdOn", sortable: true },
-  { name: "lastModifiedOn", label: "Last Modified", align: "left", field: "lastModifiedOn", sortable: true },
-];
+const draftColumns = columns.filter(({ name }) => name !== "hasDraft" && name !== "tags");
 
-const showDrafts = ref(false);
+const showDrafts = ref(route.query.tab === "drafts");
 
 const { rows, isLoading, showDeleted, tableRef, selected, showDeleteDialog, getData, deleteRow } =
   useTableUtils("queues");
+const { openFormPage } = useFormUtils(selected);
 
 const editObjTags = ref({});
 
-function openQueue(openTab) {
-  const url = selected.value[0].payload ? `/queues/${selected.value[0].id}/draft` : `/queues/${selected.value[0].id}`;
+function openRevisionDraft(row, openTab = false) {
+  const path = `/queues/${row.id}/revisionDraft${row.hasDraft ? "" : "/new"}`;
 
-  if (openTab) window.open(url, "_blank", "noopener,noreferrer");
-  else router.push(url);
+  if (openTab) {
+    window.open(router.resolve(path).href, "_blank", "noopener,noreferrer");
+  } else {
+    router.push(path);
+  }
 }
 </script>
