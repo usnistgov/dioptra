@@ -6,15 +6,30 @@
     <div class="row items-center justify-between">
       <PageTitle
         :title="`Job ${$route.params.id} Dashboard`"
+        :deleted="job?.deleted"
         resourceType="job"
       />
       <q-btn
+        v-if="job && !job.deleted"
         color="negative"
         icon="sym_o_delete"
         label="Delete Job"
         @click="showDeleteDialog = true"
       />
     </div>
+    <q-banner
+      v-if="job?.deleted"
+      dense
+      class="text-white bg-red q-mt-md"
+    >
+      <template #avatar>
+        <q-icon
+          name="warning"
+          color="white"
+        />
+      </template>
+      This Job has been deleted and cannot be modified.
+    </q-banner>
     <div class="q-my-lg">
       <q-tabs
         v-model="tab"
@@ -71,6 +86,7 @@
                 </q-tooltip>
               </q-chip>
               <q-btn
+                v-if="job && !job.deleted"
                 round
                 size="xs"
                 icon="add"
@@ -370,6 +386,7 @@ const isMedium = inject("isMedium");
 const isMobile = inject("isMobile");
 
 const job = ref();
+const submitter = ref();
 const showTagsDialog = ref(false);
 const showDeleteDialog = ref(false);
 const selectedParam = ref([]);
@@ -388,6 +405,16 @@ async function getJob() {
     await getUsedParams();
   } catch (err) {
     console.log(err);
+  }
+}
+
+async function getSubmitter() {
+  try {
+    const res = await api.getSnapshots("jobs", route.params.id);
+    // Snapshots are ordered oldest first; later updates belong to their callers.
+    submitter.value = res.data.data[0]?.user;
+  } catch (err) {
+    console.warn(err);
   }
 }
 
@@ -440,6 +467,7 @@ function refreshTaskGraphEditor() {
 }
 
 onMounted(() => {
+  getSubmitter();
   // to get tab counts
   getLogNumber();
   getJobMetrics();
@@ -611,7 +639,7 @@ const overviewRows = computed(() => [
   { label: "Description", value: job.value?.description },
   { label: "Status", slot: "status", props: { status: job.value?.status } },
   { label: "Created On", value: formatDate(job.value?.createdOn) },
-  { label: "Created by", value: job.value?.user.username },
+  { label: "Created by", value: submitter.value?.username },
   { label: "Experiment", slot: "experiment", props: { experiment: job.value?.experiment } },
   { label: "Entrypoint", slot: "entrypoint", props: { entrypoint: job.value?.entrypoint } },
   {

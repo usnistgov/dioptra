@@ -32,13 +32,14 @@ from dioptra.restapi.errors import (
     UserDoesNotExistError,
     UserPasswordError,
 )
+from dioptra.restapi.unit_of_work_service import UnitOfWorkService
 from dioptra.restapi.v1.shared.password_service import PasswordService
 from dioptra.restapi.v1.users.service import UserPasswordService
 
 LOGGER: BoundLogger = structlog.stdlib.get_logger()
 
 
-class AuthService(object):
+class AuthService(UnitOfWorkService):
     """The service methods for user logins and logouts."""
 
     @inject
@@ -58,7 +59,7 @@ class AuthService(object):
             password_service: The password hashing and verification service.
         """
         self._user_password_service = user_password_service
-        self._uow = uow
+        super().__init__(uow)
         self._password_service = password_service
 
     def login(
@@ -97,7 +98,7 @@ class AuthService(object):
         except (UserDoesNotExistError, UserPasswordError) as error:
             raise UserAuthenticationError() from error
         login_user(user, remember=True)
-        with self._uow:
+        with self._uow():
             user.last_login_on = datetime.datetime.now(tz=datetime.timezone.utc)
         log.debug("Login successful", user_id=user.user_id)
         return {"status": "Login successful", "username": username}
@@ -117,7 +118,7 @@ class AuthService(object):
         username = current_user.username
 
         if everywhere:
-            with self._uow:
+            with self._uow():
                 current_user.alternative_id = uuid.uuid4()
 
         logout_user()

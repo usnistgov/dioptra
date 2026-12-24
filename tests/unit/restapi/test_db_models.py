@@ -847,7 +847,14 @@ def test_db_add_plugin(
     assert new_plugin is not None
     assert new_plugin.creator.user_id == account.user.user_id
     assert new_plugin.resource.owner.group_id == account.group.group_id
-    assert len(new_plugin_files) > 0
+    assert len(new_plugin_files) == 2
+    assert {
+        (file.resource_id, file.resource_snapshot_id, file.filename)
+        for file in new_plugin_files
+    } == {
+        (file.resource_id, file.resource_snapshot_id, file.filename)
+        for file in new_plugin.plugin_files
+    }
 
     for plugin_file in new_plugin_files:
         assert plugin_file.creator.user_id == account.user.user_id

@@ -26,6 +26,7 @@ from redis import Redis
 
 from dioptra.restapi.config import BaseConfig
 from dioptra.restapi.request_scope import request
+from dioptra.restapi.v1.shared.job_queue import JobQueueProtocol
 from dioptra.restapi.v1.shared.job_run_store import (
     JobRunStoreProtocol,
     MlFlowJobRunStore,
@@ -89,7 +90,7 @@ class RQServiceV1Module(Module):
     @provider
     def provide_rq_service_module(
         self, configuration: RQServiceConfiguration
-    ) -> RQServiceV1:
+    ) -> JobQueueProtocol:
         """Create an RQ service from the injected Redis configuration.
 
         Args:
