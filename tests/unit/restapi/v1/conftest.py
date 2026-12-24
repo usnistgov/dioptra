@@ -45,6 +45,11 @@ from dioptra.client import (
 )
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
+from dioptra.restapi.routes import (
+    V1_GROUPS_ROUTE,
+    V1_PLUGIN_PARAMETER_TYPES_ROUTE,
+    V1_ROOT,
+)
 from dioptra.restapi.v1.shared import job_run_store
 from dioptra.restapi.v1.shared.io_file_service import IOFileService
 from dioptra.sdk.utilities.paths import set_cwd
@@ -89,7 +94,12 @@ def registered_users(client: FlaskClient) -> dict[str, Any]:
 
     for _, user_info in users_info.items():
         user_info["password"] = password
-        user_info["default_group_id"] = user_info["groups"][0]["id"]
+        personal_group = next(
+            group
+            for group in user_info["groups"]
+            if group["name"] == user_info["username"]
+        )
+        user_info["default_group_id"] = personal_group["id"]
 
     return users_info
 
@@ -376,9 +386,11 @@ def registered_plugins(
 @pytest.fixture
 @freeze_time("Apr 1st, 2025 8:30am", auto_tick_seconds=1)
 def registered_plugin_with_files(
-    client: FlaskClient, auth_account: dict[str, Any], registered_plugin_parameter_types: dict[str, Any]
+    client: FlaskClient,
+    auth_account: dict[str, Any],
+    registered_plugin_parameter_types: dict[str, Any],
 ) -> dict[str, Any]:
-    
+
     plugin_response = actions.register_plugin(
         client,
         name="plugin",
@@ -397,7 +409,12 @@ def registered_plugin_with_files(
 
     hello_world_task = {
         "name": "hello_world",
-        "inputParams": [{"name": "name", "parameterType": registered_plugin_parameter_types["string"]["id"]}],
+        "inputParams": [
+            {
+                "name": "name",
+                "parameterType": registered_plugin_parameter_types["string"]["id"],
+            }
+        ],
         "outputParams": [
             {
                 "name": "hello_world_message",
@@ -617,25 +634,8 @@ def registered_queues(
 def registered_groups(
     client: FlaskClient, auth_account: dict[str, Any]
 ) -> dict[str, Any]:
-    public_response = actions.get_public_group(client).get_json()
-    # group1_response = actions.register_group(
-    # client,
-    #  name="group_one",
-    # ).get_json()
-    # group2_response = actions.register_group(
-    # client,
-    # name="group_two",
-    # ).get_json()
-    # group3_response = actions.register_group(
-    # client,
-    # name="group_three",
-    # ).get_json()
-    return {
-        "public": public_response,
-        # "group1": group1_response,
-        # "group2": group2_response,
-        # "group3": group3_response,
-    }
+    response = client.get(f"/{V1_ROOT}/{V1_GROUPS_ROUTE}/").get_json()
+    return {group["name"]: group for group in response["data"]}
 
 
 @pytest.fixture
@@ -644,7 +644,16 @@ def registered_plugin_parameter_types(
     client: FlaskClient, auth_account: dict[str, Any]
 ) -> dict[str, Any]:
     built_in_types = {"any", "number", "integer", "string", "boolean", "null"}
-    response = actions.get_plugin_parameter_types(client).get_json()
+    response = client.get(
+        f"/{V1_ROOT}/{V1_PLUGIN_PARAMETER_TYPES_ROUTE}",
+        follow_redirects=True,
+        query_string={
+            "groupId": auth_account["default_group_id"],
+            "pageLength": 10,
+        },
+    )
+    assert response.status_code == 200, response.get_json()
+    response = response.get_json()
     built_in_types_dict = {
         param_type["name"]: param_type
         for param_type in response["data"]
@@ -661,14 +670,14 @@ def registered_plugin_parameter_types(
         client,
         name="model_output",
         group_id=auth_account["groups"][0]["id"],
-        structure=dict({"list": "number"}),
+        structure={"list": "number"},
         description="The softmax scores from a model",
     ).get_json()
     plugin_param_type3_response = actions.register_plugin_parameter_type(
         client,
         name="model",
         group_id=auth_account["groups"][0]["id"],
-        structure=dict(),
+        structure={},
         description="Opaque type for an ml model",
     ).get_json()
     return {
@@ -761,7 +770,7 @@ def registered_entrypoints(
         },
         {
             "name": "entrypoint_param_5",
-            "defaultValue": "[\"a\", \"b\", {\"c\": 1}]",
+            "defaultValue": '["a", "b", {"c": 1}]',
             "parameterType": "list",
         },
     ]
@@ -1020,6 +1029,7 @@ def mockup_mlflow(monkeypatch: MonkeyPatch) -> mock_mlflow.MockMlflowClient:
     )
     return mock_mlflow.MockMlflowClient()
 
+
 swap_plugins = {
     "plugin1": {"filename": "plugin1.py", "tasks": {"task1": ["arg1"]}},
     "plugin9": {
@@ -1047,6 +1057,7 @@ swap_entrypoints = {
         "params": ["global1", "global6", "global12"],
     },
 }
+
 
 @pytest.fixture
 @freeze_time("Apr 1st, 2025 11:00am", auto_tick_seconds=1)
@@ -1172,12 +1183,13 @@ def registered_multi_task_plugin(
 
     return registered_plugin["id"]
 
+
 @pytest.fixture
 @freeze_time("Apr 1st, 2025 11:00am", auto_tick_seconds=1)
 def registered_swap_plugins(
     client: FlaskClient,
     auth_account: dict[str, Any],
-    registered_plugin_parameter_types: dict[str, Any]
+    registered_plugin_parameter_types: dict[str, Any],
 ) -> dict[str, Any]:
     output = {}
 
@@ -1238,14 +1250,16 @@ def registered_swap_entrypoints(
     for fname in swap_entrypoints:
         entrypoint = swap_entrypoints[fname]
 
-        with (Path(__file__).absolute().parent / "entrypoint_swaps" / fname).open("r") as f:
+        with (Path(__file__).absolute().parent / "entrypoint_swaps" / fname).open(
+            "r"
+        ) as f:
             task_graph = f.read()
-        
+
         parameters = [
             {"name": p, "defaultValue": "default", "parameterType": "string"}
             for p in entrypoint["params"]
         ]
-        
+
         plugin_ids = [plugin["id"] for plugin in list(registered_swap_plugins.values())]
 
         response = actions.register_entrypoint(
@@ -1261,6 +1275,7 @@ def registered_swap_entrypoints(
 
         output[entrypoint["name"]] = response
     return output
+
 
 @pytest.fixture
 @freeze_time("Apr 1st, 2025 12:00pm", auto_tick_seconds=1)
@@ -1282,6 +1297,7 @@ def registered_swap_experiments(
     return {
         "experiment1": experiment1_response,
     }
+
 
 @pytest.fixture
 @freeze_time("Apr 1st, 2025 9:00am", auto_tick_seconds=1)
@@ -1404,11 +1420,10 @@ def registered_swaps_validation_plugin(
         function_tasks=tasks,
         artifact_tasks=None,
     )
-    
 
     return {
         "plugin": registered_plugin,
-        "plugin_id": registered_plugin['id'],
+        "plugin_id": registered_plugin["id"],
         "tasks": tasks,
         "string_parameter_type": string_parameter_type,
     }

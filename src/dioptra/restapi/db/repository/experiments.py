@@ -232,6 +232,7 @@ class ExperimentRepository:
             EntryPoint,
             experiment,
             deletion_policy,
+            parent_resource_type=EntityType.EXPERIMENT,
         )
 
     def create_entrypoints(
@@ -285,6 +286,7 @@ class ExperimentRepository:
             experiment,
             children,
             EntityType.ENTRY_POINT,
+            parent_resource_type=EntityType.EXPERIMENT,
         )
 
         return child_snaps
@@ -311,7 +313,11 @@ class ExperimentRepository:
             EntityDeletedError: if parent or any new child is deleted
         """
         return utils.append_resource_children(
-            self.session, EntryPoint, experiment, children
+            self.session,
+            EntryPoint,
+            experiment,
+            children,
+            parent_resource_type=EntityType.EXPERIMENT,
         )
 
     def unlink_entrypoint(
@@ -331,7 +337,13 @@ class ExperimentRepository:
         Raises:
             EntityDoesNotExistError: if parent or child do not exist
         """
-        utils.unlink_child(self.session, experiment, entrypoint, EntityType.ENTRY_POINT)
+        utils.unlink_child(
+            self.session,
+            experiment,
+            entrypoint,
+            EntityType.ENTRY_POINT,
+            parent_resource_type=EntityType.EXPERIMENT,
+        )
 
     def unlink_entrypoints(
         self,
@@ -348,7 +360,12 @@ class ExperimentRepository:
         Raises:
             EntityDoesNotExistError: if parent does not exist
         """
-        return utils.unlink_children(self.session, experiment, EntityType.ENTRY_POINT)
+        return utils.unlink_children(
+            self.session,
+            experiment,
+            EntityType.ENTRY_POINT,
+            parent_resource_type=EntityType.EXPERIMENT,
+        )
 
     def delete(self, experiment: Experiment | int) -> None:
         """
@@ -362,7 +379,7 @@ class ExperimentRepository:
             EntityDoesNotExistError: if the experiment does not exist
         """
 
-        utils.delete_resource(self.session, experiment)
+        utils.delete_resource(self.session, experiment, EntityType.EXPERIMENT)
 
     def get_by_filters_paged(
         self,

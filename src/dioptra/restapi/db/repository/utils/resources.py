@@ -32,6 +32,7 @@ from dioptra.restapi.db.models.constants import resource_lock_types
 from dioptra.restapi.db.repository.utils.checks import (
     assert_exists,
     assert_group_exists,
+    assert_resource_children_same_owner_group,
     assert_resource_exists,
     assert_resources_exist,
     resource_exists,
@@ -170,9 +171,45 @@ def get_latest_snapshots(
     if isinstance(resources, (int, m.Resource, m.ResourceSnapshot)):
         snaps = session.scalar(stmt)
     else:
-        snaps = session.scalars(stmt).all()
+        snaps = session.scalars(stmt).unique().all()
 
     return snaps
+
+
+def get_latest_snapshots_where(
+    session: CompatibleSession[S],
+    snap_class: typing.Type[ResourceT],
+    *where_clauses: sa.ColumnExpressionArgument,
+    deletion_policy: DeletionPolicy,
+) -> Sequence[ResourceT]:
+    """
+    Get the latest snapshot(s) of the given resource(s), filtered by the given where
+    clause(s).
+
+    Args:
+        session: An SQLAlchemy session
+        snap_class: A ResourceSnapshot subclass, which represents the type
+            of resource to get
+        resources: A single or iterable of resources, resource snapshots,
+            or integer resource IDs, for which to obtain the latest snapshots
+        deletion_policy: Whether to look at deleted resources, non-deleted
+            resources, or all resources
+
+    Returns:
+        A snapshot/list of snapshots, or None/empty list if none were found
+        with the given ID(s)
+    """
+    stmt = (
+        sa.select(snap_class)
+        .join(m.Resource)
+        .where(
+            *where_clauses,
+            snap_class.resource_snapshot_id == m.Resource.latest_snapshot_id,
+        )
+    )
+    stmt = apply_resource_deletion_policy(stmt, deletion_policy)
+
+    return session.scalars(stmt).all()
 
 
 def get_exact_latest_snapshots(
@@ -399,6 +436,8 @@ def get_latest_child_snapshots(
     child_class: typing.Type[ResourceT],
     parent: m.Resource | m.ResourceSnapshot | int,
     deletion_policy: DeletionPolicy,
+    *,
+    parent_resource_type: EntityType,
 ) -> Sequence[ResourceT]:
     """
     Get the children of the given resource as their latest snapshots.  If
@@ -414,6 +453,7 @@ def get_latest_child_snapshots(
             value
         deletion_policy: Whether to look at deleted child resources,
             non-deleted resources, or all resources
+        parent_resource_type: The expected parent entity type
 
     Returns:
         The child snapshots
@@ -427,6 +467,7 @@ def get_latest_child_snapshots(
         session,
         parent,
         deletion_policy=DeletionPolicy.ANY,
+        resource_type=parent_resource_type,
     )
 
     child_resources: Sequence[m.Resource | int]
@@ -599,6 +640,14 @@ def create_resource_children(
         for child in child_snaps
         if child.resource_id not in existing_child_ids
     ]
+
+    assert_resource_children_same_owner_group(
+        session,
+        parent,
+        new_children_to_add,
+        deletion_policy=DeletionPolicy.NOT_DELETED,
+    )
+
     parent.children.extend(new_children_to_add)
 
     return child_snaps
@@ -610,6 +659,8 @@ def set_resource_children(
     parent: m.Resource | m.ResourceSnapshot | int,
     new_children: Iterable[m.Resource | ResourceT | int],
     child_resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ) -> Sequence[ResourceT]:
     """
     Set the children of the given resource to the given children.  This replaces all
@@ -624,6 +675,7 @@ def set_resource_children(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         new_children: The children to set
+        parent_resource_type: The expected parent entity type
 
     Returns:
         The new children of child_class type, as their latest snapshots
@@ -633,9 +685,12 @@ def set_resource_children(
         EntityDeletedError: if parent or any child is deleted
     """
 
-    assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
-
+    assert_resource_exists(
+        session, parent, DeletionPolicy.NOT_DELETED, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.NOT_DELETED)
+
+    assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
 
     child_snaps = get_latest_snapshots(
         session,
@@ -644,6 +699,13 @@ def set_resource_children(
         DeletionPolicy.ANY,
     )
     new_children_resources = [child.resource for child in child_snaps]
+
+    assert_resource_children_same_owner_group(
+        session,
+        parent,
+        child_snaps,
+        deletion_policy=DeletionPolicy.NOT_DELETED,
+    )
 
     children_to_keep = [
         child
@@ -661,6 +723,8 @@ def append_resource_children(
     child_class: typing.Type[ResourceT],
     parent: m.Resource | m.ResourceSnapshot | int,
     new_children: Iterable[m.Resource | ResourceT | int],
+    *,
+    parent_resource_type: EntityType,
 ) -> Sequence[ResourceT]:
     """
     Add the given children to the given parent.
@@ -672,6 +736,7 @@ def append_resource_children(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         new_children: The children to add
+        parent_resource_type: The expected parent entity type
 
     Returns:
         The complete list of resulting children, as latest snapshots (including
@@ -682,11 +747,21 @@ def append_resource_children(
         EntityDeletedError: if parent or any new child is deleted
     """
 
+    assert_resource_exists(
+        session,
+        parent,
+        DeletionPolicy.NOT_DELETED,
+        resource_type=parent_resource_type,
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.NOT_DELETED)
 
     assert_resources_exist(session, new_children, DeletionPolicy.NOT_DELETED)
     existing_child_snaps = get_latest_child_snapshots(
-        session, child_class, parent, DeletionPolicy.ANY
+        session,
+        child_class,
+        parent,
+        DeletionPolicy.ANY,
+        parent_resource_type=parent_resource_type,
     )
 
     new_child_ids = {get_resource_id(new_child) for new_child in new_children}
@@ -704,6 +779,13 @@ def append_resource_children(
         DeletionPolicy.ANY,
     )
 
+    assert_resource_children_same_owner_group(
+        session,
+        parent,
+        new_child_snaps,
+        deletion_policy=DeletionPolicy.NOT_DELETED,
+    )
+
     parent.children.extend(
         new_child_snap.resource for new_child_snap in new_child_snaps
     )
@@ -717,6 +799,8 @@ def unlink_child(
     parent: m.Resource | m.ResourceSnapshot | int,
     child: m.Resource | m.ResourceSnapshot | int,
     child_resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ):
     """
     "Unlink" the given child from the given parent.  This only severs the
@@ -728,11 +812,15 @@ def unlink_child(
         parent: A resource, snapshot, or resource_id integer primary key
             value
         child: A resource, snapshot, or resource_id integer primary key
-            value
+             value
+        parent_resource_type: The expected parent entity type
 
     Raises:
         EntityDoesNotExistError: if parent or child do not exist
     """
+    assert_resource_exists(
+        session, parent, DeletionPolicy.ANY, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.ANY)
     child = get_one_resource(session, child, DeletionPolicy.ANY)
 
@@ -771,6 +859,8 @@ def unlink_children(
     session: CompatibleSession[S],
     parent: m.Resource | m.ResourceSnapshot | int,
     resource_type: EntityType,
+    *,
+    parent_resource_type: EntityType,
 ) -> list[int]:
     """
     "Unlink" children of the given type from the given parent. If type is None,
@@ -781,9 +871,15 @@ def unlink_children(
         session: An SQLAlchemy session
         parent: A resource, snapshot, or resource_id integer primary key
             value
-        child: A resource, snapshot, or resource_id integer primary key
-            value
+        resource_type: The child type to unlink, or NONE for all child types
+        parent_resource_type: The expected parent entity type
+
+    Raises:
+        EntityDoesNotExistError: if the parent does not exist or has the wrong type
     """
+    assert_resource_exists(
+        session, parent, DeletionPolicy.ANY, resource_type=parent_resource_type
+    )
     parent = get_one_resource(session, parent, DeletionPolicy.ANY)
 
     resource_ids = {child.resource_id for child in parent.children}
@@ -802,7 +898,9 @@ def unlink_children(
 
 
 def delete_resource(
-    session: CompatibleSession[S], resource: m.Resource | m.ResourceSnapshot | int
+    session: CompatibleSession[S],
+    resource: m.Resource | m.ResourceSnapshot | int,
+    expected_resource_type: EntityType,
 ) -> None:
     """
     Common routine for deleting a resource.  No-op if the resource is already
@@ -813,6 +911,7 @@ def delete_resource(
         session: An SQLAlchemy session
         resource: A resource, snapshot, or resource_id integer primary key
             value
+        expected_resource_type: The type of resource being deleted
 
     Raises:
         EntityDoesNotExistError: if the resource does not exist
@@ -823,14 +922,13 @@ def delete_resource(
         - :py:func:`add_resource_lock_types`
     """
 
-    exists_result = resource_exists(session, resource)
+    exists_result = resource_exists(session, resource, expected_resource_type)
 
     if exists_result is ExistenceResult.DOES_NOT_EXIST:
         resource_id = get_resource_id(resource)
-        resource_type = get_resource_type(resource)
-        raise e.EntityDoesNotExistError(resource_type, resource_id=resource_id)
+        raise e.EntityDoesNotExistError(expected_resource_type, resource_id=resource_id)
 
-    elif exists_result is ExistenceResult.EXISTS:
+    if exists_result is ExistenceResult.EXISTS:
         add_resource_lock_types(session, resource, {ResourceLockType.DELETED})
 
     # else: exists_result is DELETED; nothing to do.
@@ -960,6 +1058,10 @@ def get_by_filters_paged(
     sort_by: str | None,
     descending: bool,
     deletion_policy: DeletionPolicy = DeletionPolicy.NOT_DELETED,
+    additional_query_terms: typing.Sequence[
+        typing.Callable[[sa.Select], sa.Select]
+    ] = (),
+    unique_results: bool = False,
 ) -> tuple[Sequence[ResourceT], int]:
     """
     Get some resources according to search criteria.
@@ -989,6 +1091,8 @@ def get_by_filters_paged(
             if sort_by is given
         deletion_policy: Whether to look at deleted resources, non-deleted
             resources, or all resources
+        unique_results: Whether to deduplicate the scalar result; required for
+            snapshots with joined-eager collection relationships
 
     Returns:
         A 2-tuple including the page of resources and total count of matching
@@ -1003,10 +1107,16 @@ def get_by_filters_paged(
     sql_filter = construct_sql_query_filters(filters, searchable_fields)
     if sort_by and sort_by not in sortable_fields:
         raise e.SortParameterValidationError("resource", sort_by)
+
     group_id = None if group is None else get_group_id(group)
 
     if group_id is not None:
-        assert_group_exists(session, group_id, DeletionPolicy.NOT_DELETED)
+        group_policy = (
+            DeletionPolicy.NOT_DELETED
+            if deletion_policy is DeletionPolicy.NOT_DELETED
+            else DeletionPolicy.ANY
+        )
+        assert_group_exists(session, group_id, group_policy)
 
     count_stmt = (
         sa.select(sa.func.count())
@@ -1022,6 +1132,9 @@ def get_by_filters_paged(
         count_stmt = count_stmt.where(sql_filter)
 
     count_stmt = apply_resource_deletion_policy(count_stmt, deletion_policy)
+
+    count_stmt = _apply_query_terms(count_stmt, additional_query_terms)
+
     current_count = session.scalar(count_stmt)
 
     # For mypy: a "SELECT count(*)..." query should never return NULL.
@@ -1055,12 +1168,27 @@ def get_by_filters_paged(
         page_stmt = page_stmt.order_by(sort_criteria)
 
         page_stmt = page_stmt.offset(page_start)
+
         if page_length > 0:
             page_stmt = page_stmt.limit(page_length)
 
-        snaps = session.scalars(page_stmt).all()
+        page_stmt = _apply_query_terms(page_stmt, additional_query_terms)
+
+        scalar_result = session.scalars(page_stmt)
+        if unique_results:
+            scalar_result = scalar_result.unique()
+        snaps = scalar_result.all()
 
     return snaps, current_count
+
+
+def _apply_query_terms(
+    stmt: sa.Select,
+    query_terms: typing.Iterable[typing.Callable[[sa.Select], sa.Select]],
+) -> sa.Select:
+    for query_term in query_terms:
+        stmt = query_term(stmt)
+    return stmt
 
 
 __all__ = [
@@ -1074,6 +1202,7 @@ __all__ = [
     "get_by_filters_paged",
     "get_latest_child_snapshots",
     "get_latest_snapshots",
+    "get_latest_snapshots_where",
     "get_exact_latest_snapshots",
     "get_one_latest_snapshot",
     "get_one_resource",

@@ -65,15 +65,22 @@ def get_latest_plugin_files(
         A list of the latest plugin file resource snapshots associated with the given
         plugin.
     """
-    textual_sql = (
-        text(LATEST_PLUGIN_FILES_SQL_PATH.read_text())
-        .columns(
-            models.PluginFile.plugin_id.label("plugin_resource_id"),
-            models.PluginFile.resource_snapshot_id,
-            models.PluginFile.resource_id,
-            models.PluginFile.resource_type,
+    textual_sql = text(LATEST_PLUGIN_FILES_SQL_PATH.read_text())
+    result = session.execute(textual_sql, {"plugin_resource_id": plugin_resource_id})
+    rows = result.fetchall()
+
+    if not rows:
+        return []
+
+    snapshot_ids = [row[1] for row in rows]
+    resource_snapshots = (
+        session.query(models.PluginFile)
+        .filter(
+            models.PluginFile.resource_snapshot_id.in_(snapshot_ids),
         )
-        .bindparams(plugin_resource_id=plugin_resource_id)
+        .all()
     )
-    stmt = select(models.PluginFile).from_statement(textual_sql)
-    return list(session.execute(stmt).scalars())
+
+    snapshot_map = {rs.resource_snapshot_id: rs for rs in resource_snapshots}
+
+    return [snapshot_map[snapshot_id] for snapshot_id in snapshot_ids]
