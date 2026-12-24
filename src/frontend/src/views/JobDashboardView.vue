@@ -386,6 +386,7 @@ const isMedium = inject("isMedium");
 const isMobile = inject("isMobile");
 
 const job = ref();
+const submitter = ref();
 const showTagsDialog = ref(false);
 const showDeleteDialog = ref(false);
 const selectedParam = ref([]);
@@ -404,6 +405,16 @@ async function getJob() {
     await getUsedParams();
   } catch (err) {
     console.log(err);
+  }
+}
+
+async function getSubmitter() {
+  try {
+    const res = await api.getSnapshots("jobs", route.params.id);
+    // Snapshots are ordered oldest first; later updates belong to their callers.
+    submitter.value = res.data.data[0]?.user;
+  } catch (err) {
+    console.warn(err);
   }
 }
 
@@ -456,6 +467,7 @@ function refreshTaskGraphEditor() {
 }
 
 onMounted(() => {
+  getSubmitter();
   // to get tab counts
   getLogNumber();
   getJobMetrics();
@@ -627,7 +639,7 @@ const overviewRows = computed(() => [
   { label: "Description", value: job.value?.description },
   { label: "Status", slot: "status", props: { status: job.value?.status } },
   { label: "Created On", value: formatDate(job.value?.createdOn) },
-  { label: "Created by", value: job.value?.user.username },
+  { label: "Created by", value: submitter.value?.username },
   { label: "Experiment", slot: "experiment", props: { experiment: job.value?.experiment } },
   { label: "Entrypoint", slot: "entrypoint", props: { entrypoint: job.value?.entrypoint } },
   {
