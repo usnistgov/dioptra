@@ -430,124 +430,6 @@ def get_one_snapshot(
     return snapshot_obj
 
 
-def get_one_latest_child_snapshot(
-    session: CompatibleSession[S],
-    child_class: typing.Type[ResourceT],
-    child_resource_type: EntityType,
-    child_resource_id: int,
-    parent_class: typing.Type[m.ResourceSnapshot],
-    parent_resource_id: int,
-    association_class: type,
-    parent_snapshot_fk: typing.Any,
-    child_snapshot_fk: typing.Any,
-    deletion_policy: DeletionPolicy,
-    *,
-    parent_resource_type: EntityType,
-) -> ResourceT:
-    """
-    Get the latest child snapshot scoped to its parent.
-
-    Active children must belong to the latest parent snapshot. Deleted children
-    may belong to an earlier parent snapshot when the deletion policy allows it.
-
-    This supports resources whose parent/child membership is represented by a
-    snapshot association table instead of the resource_dependencies table.
-
-    Args:
-        session: An SQLAlchemy session
-        child_class: The ResourceSnapshot subclass representing the child type
-        child_resource_type: The child entity type to use in errors
-        child_resource_id: The child resource ID
-        parent_class: The ResourceSnapshot subclass representing the parent type
-        parent_resource_id: The parent resource ID
-        parent_resource_type: The expected parent entity type
-        association_class: The ORM class for the snapshot association table
-        parent_snapshot_fk: The association column referencing the parent snapshot
-        child_snapshot_fk: The association column referencing the child snapshot
-        deletion_policy: Whether to look at deleted child resources,
-            non-deleted child resources, or all child resources
-
-    Returns:
-        The child snapshot
-
-    Raises:
-        EntityDoesNotExistError: if the parent resource does not exist, or if the
-            child resource does not exist in the database or is not associated with
-            the parent under the requested deletion policy
-        EntityDeletedError: if the parent is deleted and policy is NOT_DELETED,
-            or if the child is deleted
-            but policy was to find a non-deleted child
-        EntityExistsError: if the child exists and is not deleted, but policy was
-            to find a deleted child
-    """
-
-    assert_resource_exists(
-        session,
-        parent_resource_id,
-        deletion_policy=(
-            DeletionPolicy.NOT_DELETED
-            if deletion_policy is DeletionPolicy.NOT_DELETED
-            else DeletionPolicy.ANY
-        ),
-        resource_type=parent_resource_type,
-    )
-
-    parent_resource = sao.aliased(m.Resource)
-    parent_snapshot = sao.aliased(parent_class, flat=True)
-    child_resource = sao.aliased(m.Resource)
-
-    stmt = (
-        sa.select(child_class)
-        .join(
-            child_resource,
-            child_class.resource_id == child_resource.resource_id,
-        )
-        .join(
-            association_class,
-            child_snapshot_fk == child_class.resource_snapshot_id,
-        )
-        .join(
-            parent_snapshot,
-            parent_snapshot_fk == parent_snapshot.resource_snapshot_id,
-        )
-        .join(
-            parent_resource,
-            parent_snapshot.resource_id == parent_resource.resource_id,
-        )
-        .where(
-            child_class.resource_id == child_resource_id,
-            child_class.resource_snapshot_id == child_resource.latest_snapshot_id,
-            parent_snapshot.resource_id == parent_resource_id,
-        )
-    )
-
-    membership = (
-        parent_snapshot.resource_snapshot_id == parent_resource.latest_snapshot_id
-    )
-    if deletion_policy is not DeletionPolicy.NOT_DELETED:
-        membership = sa.or_(membership, child_resource.is_deleted)
-    stmt = stmt.where(membership)
-
-    child = session.scalars(stmt).unique().one_or_none()
-
-    if child is None:
-        existence_result = ExistenceResult.DOES_NOT_EXIST
-    elif child.resource.is_deleted:
-        existence_result = ExistenceResult.DELETED
-    else:
-        existence_result = ExistenceResult.EXISTS
-
-    assert_exists(
-        deletion_policy,
-        existence_result,
-        child_resource_type,
-        child_resource_id,
-    )
-
-    assert child is not None
-    return child
-
-
 def get_latest_child_snapshots(
     session: CompatibleSession[S],
     child_class: typing.Type[ResourceT],
@@ -1294,7 +1176,6 @@ __all__ = [
     "get_latest_snapshots",
     "get_latest_snapshots_where",
     "get_exact_latest_snapshots",
-    "get_one_latest_child_snapshot",
     "get_one_latest_snapshot",
     "get_one_resource",
     "get_one_snapshot",

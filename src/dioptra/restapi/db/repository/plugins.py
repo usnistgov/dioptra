@@ -772,12 +772,15 @@ def _file_belongs_to_plugin(
 ) -> sa.sql.expression.Exists:
     """Match current bindings, plus deleted-file history when the policy allows.
 
+    Match bound files by resource ID so a retained older snapshot still grants
+    membership to the latest file snapshot after overlapping edits.
     Historical associations keep deleted files discoverable. EXISTS avoids
     duplicate rows when a file belongs to multiple snapshots of its plugin.
     Use the plugin table directly to avoid correlating its inherited snapshot
     table with the outer plugin-file query.
     """
     parent = Plugin.__table__
+    bound_file = PluginFile.__table__.alias("bound_plugin_file")
     parent_resource = aliased(m.Resource)
     membership = parent.c.resource_snapshot_id == parent_resource.latest_snapshot_id
     if deletion_policy is not utils.DeletionPolicy.NOT_DELETED:
@@ -796,6 +799,11 @@ def _file_belongs_to_plugin(
         sa.select(1)
         .select_from(m.PluginPluginFile)
         .join(
+            bound_file,
+            m.PluginPluginFile.plugin_file_resource_snapshot_id
+            == bound_file.c.resource_snapshot_id,
+        )
+        .join(
             parent,
             m.PluginPluginFile.plugin_resource_snapshot_id
             == parent.c.resource_snapshot_id,
@@ -804,8 +812,7 @@ def _file_belongs_to_plugin(
         .where(
             parent.c.resource_id == plugin_id,
             membership,
-            m.PluginPluginFile.plugin_file_resource_snapshot_id
-            == PluginFile.resource_snapshot_id,
+            bound_file.c.resource_id == PluginFile.resource_id,
         )
         .correlate(PluginFile)
         .exists()
