@@ -701,6 +701,32 @@ to use is a class called ``Result2Serializer`` and this particular implementatio
 single extra argument called ``foo`` and a value of ``arg1`` which has been provided in
 this example.
 
+Running locally with staged artifacts
+-------------------------------------
+
+Run a local experiment with the installed command or with
+``python -m dioptra.task_engine.run_experiment`` and the same arguments:
+
+.. code-block:: console
+
+    run-experiment experiment.yml artifact_tasks.json plugins serialize deserialize artifact_parameters.json
+
+Use ``--artifacts DIR`` to point to an existing directory containing staged
+inputs. The default is ``.dioptra/artifacts``. The CLI does not create this
+input directory, and workflows without staged inputs can run without it.
+Use the worker's layout of one ``<artifact_id>_<artifact_snapshot_id>``
+subdirectory per staged input.
+
+Place the Python modules defining the output serializers in the trusted
+``serialize`` directory. The CLI matches each output's task name to an
+``ArtifactTaskInterface`` subclass defined there. Pass ``{}`` in
+``artifact_tasks.json`` when there is no metadata. To record IDs in the output
+manifest, key the JSON object by serializer class name and provide integer
+``plugin_snapshot_id`` and ``task_id`` values. An omitted ID defaults to zero.
+The task engine writes output artifacts in the working directory and records
+their paths in ``.dioptra/artifacts.json``.
+
+
 Type Validation
 ===============
 
