@@ -66,8 +66,8 @@ class SignatureAnalysisEndpoint(Resource):
     @accepts(schema=SignatureAnalysisSchema, api=api)
     @responds(schema=SignatureAnalysisOutputSchema, api=api)
     def post(self):
-        """Download a compressed file archive containing the files needed to execute a submitted job."""
-        log = LOGGER.new(  # noqa: F841
+        """Infer plugin task signatures and suggest matching parameter types."""
+        log = LOGGER.new(
             request_id=str(uuid.uuid4()),
             resource="SignatureAnalysis",
             request_type="POST",
@@ -75,6 +75,7 @@ class SignatureAnalysisEndpoint(Resource):
         parsed_obj = request.parsed_obj
         return self._signature_analysis_service.post(
             python_code=parsed_obj["python_code"],
+            log=log,
         )
 
 

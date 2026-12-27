@@ -18,10 +18,11 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
-from flask_sqlalchemy import SQLAlchemy
+import pytest
 
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
+from dioptra.restapi.db import models
 
 expected_outputs = {}
 
@@ -424,59 +425,45 @@ expected_outputs["sample_test_type_conflict.py"] = [
 
 
 def assert_signature_analysis_response_matches_expectations(
-    response: dict[str, Any], expected_contents: dict[str, Any]
+    response: dict[str, Any],
+    expected_contents: dict[str, Any],
+    builtin_suggestions: dict[str, Any],
 ) -> None:
-    """Assert that a job response contents is valid.
-
-    Args:
-        response: The actual response from the API.
-        expected_contents: The expected response from the API.
-
-    Raises:
-        AssertionError: If the response status code is not 200 or if the API response
-            does not match the expected response or if the response contents is not
-            valid.
-    """
-    # Check expected keys
-    expected_keys = {
-        "name",
-        "missing_types",
-        "outputs",
-        "inputs",
+    suggestions = {
+        **builtin_suggestions,
+        **{
+            item["name"]: {"kind": "missing", **item}
+            for item in expected_contents["missing_types"]
+        },
     }
-    assert set(response.keys()) == expected_keys
-
-    # Check basic response types
-    assert isinstance(response["name"], str)
-    assert isinstance(response["outputs"], list)
-    assert isinstance(response["missing_types"], list)
-    assert isinstance(response["inputs"], list)
-
-    def sort_by_name(lst, k="name"):
-        return sorted(lst, key=lambda x: x[k])
-
-    assert sort_by_name(response["outputs"]) == sort_by_name(
-        expected_contents["outputs"]
-    )
-    assert sort_by_name(response["inputs"]) == sort_by_name(expected_contents["inputs"])
-    assert sort_by_name(response["missing_types"], k="name") == sort_by_name(
-        expected_contents["missing_types"], k="name"
-    )
+    assert set(response) == {"name", "inputs", "outputs"}
+    assert response["name"] == expected_contents["name"]
+    for direction in ("inputs", "outputs"):
+        assert response[direction] == [
+            {**param, "suggestion": suggestions[param["type"]]}
+            for param in expected_contents[direction]
+        ]
 
 
 def assert_signature_analysis_responses_matches_expectations(
-    responses: list[dict[str, Any]], expected_contents: list[dict[str, Any]]
+    responses: list[dict[str, Any]],
+    expected_contents: list[dict[str, Any]],
+    builtin_suggestions: dict[str, Any],
 ) -> None:
     assert len(responses) == len(expected_contents)
-    for response in responses:
+    for response, expected in zip(
+        sorted(responses, key=lambda task: task["name"]),
+        sorted(expected_contents, key=lambda task: task["name"]),
+    ):
         assert_signature_analysis_response_matches_expectations(
-            response, [a for a in expected_contents if a["name"] == response["name"]][0]
+            response, expected, builtin_suggestions
         )
 
 
 def assert_signature_analysis_file_load_and_contents(
     dioptra_client: DioptraClient[DioptraResponseProtocol],
     filename: str,
+    builtin_suggestions: dict[str, Any],
 ):
     location = Path(__file__).absolute().parent / "signature_analysis" / filename
 
@@ -492,6 +479,7 @@ def assert_signature_analysis_file_load_and_contents(
     assert_signature_analysis_responses_matches_expectations(
         contents_analysis.json()["tasks"],
         expected_contents=expected_outputs[filename],
+        builtin_suggestions=builtin_suggestions,
     )
 
 
@@ -500,18 +488,134 @@ def assert_signature_analysis_file_load_and_contents(
 
 def test_signature_analysis(
     dioptra_client: DioptraClient[DioptraResponseProtocol],
-    auth_account: dict[str, Any],
+    registered_plugin_parameter_types: dict[str, Any],
 ) -> None:
-    """
-        Test that signature analysis
-    Args:
-        client: The Flask test client.
-    Raises:
-        AssertionError: If the response status code is not 200 or if the API response
-            does not match the expected response.
-    """
-
+    """Check the workflow response for each sample plugin file."""
+    builtin_suggestions = {
+        name: {
+            "kind": "proposed",
+            "name": name,
+            "description": annotation,
+            "resourceIds": [registered_plugin_parameter_types[name]["id"]],
+        }
+        for name, annotation in {
+            "integer": "int",
+            "string": "str",
+            "number": "float",
+            "boolean": "bool",
+            "any": "Any",
+        }.items()
+    }
     for fn in expected_outputs:
         assert_signature_analysis_file_load_and_contents(
-            dioptra_client=dioptra_client, filename=fn
+            dioptra_client=dioptra_client,
+            filename=fn,
+            builtin_suggestions=builtin_suggestions,
         )
+
+
+def analyze_tasks(dioptra_client: DioptraClient[DioptraResponseProtocol], source: str):
+    response = dioptra_client.workflows.analyze_plugin_task_signatures(
+        python_code=source
+    )
+    assert response.status_code == HTTPStatus.OK, response.json()
+    return response.json()["tasks"]
+
+
+def register_type(dioptra_client, group_id, name, structure):
+    response = dioptra_client.plugin_parameter_types.create(
+        group_id=group_id, name=name, structure=structure
+    )
+    assert response.status_code == HTTPStatus.OK, response.json()
+    return response.json()["id"]
+
+
+@pytest.mark.parametrize("arguments", ["a: list[int], b: list_int", "b: list_int, a: list[int]"])
+def test_same_inferred_name_keeps_each_parameters_definition(
+    dioptra_client, auth_account, arguments
+):
+    type_id = register_type(
+        dioptra_client, auth_account["default_group_id"], "list_int", {"list": "integer"}
+    )
+    source = (
+        "from dioptra.pyplugs import register\n@register\n"
+        f"def task({arguments}) -> list[int]: pass"
+    )
+    task, = analyze_tasks(dioptra_client, source)
+    inputs = {param["name"]: param for param in task["inputs"]}
+    proposed = {
+        "kind": "proposed", "name": "list_int", "description": "list[int]",
+        "resourceIds": [type_id],
+    }
+    assert inputs["a"]["type"] == inputs["b"]["type"] == "list_int"
+    assert inputs["a"]["suggestion"] == proposed
+    assert inputs["b"]["suggestion"] == {
+        "kind": "missing", "name": "list_int", "description": "list_int",
+    }
+    assert task["outputs"] == [{"name": "output", "type": "list_int", "suggestion": proposed}]
+
+
+def test_nested_mapping_proposes_only_exact_matches(
+    dioptra_client, auth_account, db_session
+):
+    type_name = "dict_str_dict_str_model"
+    exact = {"mapping": ["string", {"mapping": ["string", "model"]}]}
+    wrong_leaf = {"mapping": ["string", {"mapping": ["string", "other_model"]}]}
+    default_group = auth_account["default_group_id"]
+    first_id = register_type(dioptra_client, default_group, type_name, exact)
+    register_type(dioptra_client, default_group, type_name.upper(), exact)
+    owner = db_session.get(models.User, auth_account["id"])
+    groups = [models.Group(name=name, creator=owner) for name in ("second", "third")]
+    for group in groups:
+        group.members.append(models.GroupMember(True, True, True, True, owner))
+    db_session.add_all(groups)
+    db_session.commit()
+    second_id = register_type(dioptra_client, groups[0].group_id, type_name, exact)
+    register_type(dioptra_client, groups[1].group_id, type_name, wrong_leaf)
+
+    task, = analyze_tasks(
+        dioptra_client,
+        "from dioptra.pyplugs import register\n@register\n"
+        "def task(models: dict[str, dict[str, Model]]): pass",
+    )
+    param, = task["inputs"]
+    assert param["suggestion"]["kind"] == "proposed"
+    assert sorted(param["suggestion"]["resourceIds"]) == sorted([first_id, second_id])
+
+
+@pytest.mark.parametrize(
+    ("annotation", "name", "structure", "kind"),
+    [
+        ("int | str", "int_str", {"union": ["string", "integer"]}, "proposed"),
+        ("tuple[int, str]", "tuple_int_str", {"tuple": ["string", "integer"]}, "missing"),
+        ("tuple[int, str]", "tuple_int_str", {"tuple": ["integer", "string"]}, "proposed"),
+    ],
+    ids=["reversed-union", "reversed-tuple", "ordered-tuple"],
+)
+def test_member_order_in_registered_type(
+    dioptra_client, auth_account, annotation, name, structure, kind
+):
+    type_id = register_type(
+        dioptra_client, auth_account["default_group_id"], name, structure
+    )
+    (task,) = analyze_tasks(
+        dioptra_client,
+        "from dioptra.pyplugs import register\n@register\n"
+        f"def task(value: {annotation}): pass",
+    )
+    (param,) = task["inputs"]
+    expected = {"kind": kind, "name": name, "description": annotation}
+    if kind == "proposed":
+        expected["resourceIds"] = [type_id]
+    assert param["suggestion"] == expected
+
+
+def test_unannotated_parameter_skips_coincidentally_named_type(
+    dioptra_client, auth_account
+):
+    register_type(dioptra_client, auth_account["default_group_id"], "type1", None)
+    task, = analyze_tasks(
+        dioptra_client, "from dioptra.pyplugs import register\n@register\ndef task(x): pass"
+    )
+    param, = task["inputs"]
+    assert param["suggestion"] == {"kind": "missing", "name": "type1"}

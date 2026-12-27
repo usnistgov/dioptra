@@ -171,6 +171,21 @@ def also_not_a_plugin():
     assert len(signatures) == 2
 
 
+def expected_param(name, type_name, annotation, definition, *, required=None):
+    param = {
+        "name": name,
+        "type": type_name,
+        "suggestion": {
+            "suggestion": type_name,
+            "type_annotation": annotation,
+            "type_definition": definition,
+        },
+    }
+    if required is not None:
+        param["required"] = required
+    return param
+
+
 def test_dioptra_builtin_types():
     source = """\
 from dioptra.pyplugs import register
@@ -192,14 +207,13 @@ def test_plugin(
         {
             "name": "test_plugin",
             "inputs": [
-                {"name": "arg1", "required": True, "type": "string"},
-                {"name": "arg2", "required": True, "type": "integer"},
-                {"name": "arg3", "required": True, "type": "number"},
-                {"name": "arg4", "required": True, "type": "boolean"},
-                {"name": "arg5", "required": True, "type": "null"},
+                expected_param("arg1", "string", "str", "string", required=True),
+                expected_param("arg2", "integer", "int", "integer", required=True),
+                expected_param("arg3", "number", "float", "number", required=True),
+                expected_param("arg4", "boolean", "bool", "boolean", required=True),
+                expected_param("arg5", "null", "None", "null", required=True),
             ],
             "outputs": [],
-            "suggested_types": [],
         }
     ]
 
@@ -215,9 +229,7 @@ def my_plugin() -> None:
 """
 
     signatures = list(get_plugin_signatures(source))
-    assert signatures == [
-        {"name": "my_plugin", "inputs": [], "outputs": [], "suggested_types": []}
-    ]
+    assert signatures == [{"name": "my_plugin", "inputs": [], "outputs": []}]
 
 
 def test_derive_type_simple():
@@ -233,17 +245,17 @@ def the_plugin(arg1: SomeType) -> SomeType:
     assert signatures == [
         {
             "name": "the_plugin",
-            "inputs": [{"name": "arg1", "required": True, "type": "sometype"}],
-            "outputs": [{"name": "output", "type": "sometype"}],
-            "suggested_types": [
-                {"suggestion": "sometype", "type_annotation": "SomeType"}
+            "inputs": [
+                expected_param("arg1", "sometype", "SomeType", "sometype", required=True)
             ],
+            "outputs": [expected_param("output", "sometype", "SomeType", "sometype")],
         }
     ]
 
 
 def test_derive_type_complex():
     source = """\
+from typing import Optional, Union
 import dioptra.pyplugs
 
 @dioptra.pyplugs.register()
@@ -255,11 +267,17 @@ def the_plugin(arg1: Optional[str]) -> Union[int, bool]:
     assert signatures == [
         {
             "name": "the_plugin",
-            "inputs": [{"name": "arg1", "required": True, "type": "optional_str"}],
-            "outputs": [{"name": "output", "type": "union_int_bool"}],
-            "suggested_types": [
-                {"suggestion": "optional_str", "type_annotation": "Optional[str]"},
-                {"suggestion": "union_int_bool", "type_annotation": "Union[int, bool]"},
+            "inputs": [
+                expected_param(
+                    "arg1", "optional_str", "Optional[str]",
+                    {"union": ["string", "null"]}, required=True,
+                )
+            ],
+            "outputs": [
+                expected_param(
+                    "output", "union_int_bool", "Union[int, bool]",
+                    {"union": ["integer", "boolean"]},
+                )
             ],
         }
     ]
@@ -279,9 +297,8 @@ def plugin_func(arg1: foo(2)) -> foo(2):
     assert signatures == [
         {
             "name": "plugin_func",
-            "inputs": [{"name": "arg1", "required": True, "type": "type1"}],
-            "outputs": [{"name": "output", "type": "type1"}],
-            "suggested_types": [{"suggestion": "type1", "type_annotation": "foo(2)"}],
+            "inputs": [expected_param("arg1", "type1", "foo(2)", None, required=True)],
+            "outputs": [expected_param("output", "type1", "foo(2)", None)],
         }
     ]
 
@@ -303,14 +320,10 @@ def plugin_func(arg1: foo(2), arg2: Type1) -> foo(2):
         {
             "name": "plugin_func",
             "inputs": [
-                {"name": "arg1", "required": True, "type": "type2"},
-                {"name": "arg2", "required": True, "type": "type1"},
+                expected_param("arg1", "type2", "foo(2)", None, required=True),
+                expected_param("arg2", "type1", "Type1", "type1", required=True),
             ],
-            "outputs": [{"name": "output", "type": "type2"}],
-            "suggested_types": [
-                {"suggestion": "type1", "type_annotation": "Type1"},
-                {"suggestion": "type2", "type_annotation": "foo(2)"},
-            ],
+            "outputs": [expected_param("output", "type2", "foo(2)", None)],
         }
     ]
 
@@ -329,12 +342,9 @@ def do_things(arg1: Optional[str], arg2: int = 123):
         {
             "name": "do_things",
             "inputs": [
-                {"name": "arg1", "required": True, "type": "optional_str"},
-                {"name": "arg2", "required": False, "type": "integer"},
+                expected_param("arg1", "optional_str", "Optional[str]", None, required=True),
+                expected_param("arg2", "integer", "int", "integer", required=False),
             ],
             "outputs": [],
-            "suggested_types": [
-                {"suggestion": "optional_str", "type_annotation": "Optional[str]"}
-            ],
         }
     ]
