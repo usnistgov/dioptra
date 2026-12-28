@@ -1444,6 +1444,24 @@ def test_metrics_update_to_special_float_value(
     assert response.status_code == HTTPStatus.OK
     assert response.json() == [{"name": "loss", "value": special_value}]
 
+    # 0.0 is also the placeholder for special values, so check that a real 0.0
+    # clears the marker.
+    response = dioptra_client.jobs.append_metric_by_id(
+        job_id=job_id,
+        metric_name="loss",
+        metric_value=0.0,
+        metric_step=0,
+    )
+    assert response.status_code == HTTPStatus.OK
+
+    db_session.refresh(metric)
+    assert metric.value == 0.0
+    assert metric.special_value is None
+
+    response = dioptra_client.jobs.get_metrics_by_id(job_id=job_id)
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == [{"name": "loss", "value": 0.0}]
+
 
 def test_metrics_step_and_timestamp(
     dioptra_client: DioptraClient[DioptraResponseProtocol],
