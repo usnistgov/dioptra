@@ -1177,7 +1177,7 @@ class JobIdMetricsService(object):
 
             db.session.add(new_metric)
         else:
-            metric.value = metric_value
+            metric.value = value
             metric.special_value = special_value
             metric.timestamp = ts
 

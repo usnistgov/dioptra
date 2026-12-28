@@ -33,9 +33,12 @@ from unittest.mock import MagicMock, call
 import pytest
 from flask.testing import FlaskClient
 from pytest import MonkeyPatch
+from sqlalchemy import select
+from sqlalchemy.orm.session import Session as DBSession
 
 from dioptra.client.base import DioptraResponseProtocol
 from dioptra.client.client import DioptraClient
+from dioptra.restapi.db import models
 from dioptra.sdk.utilities import run_dioptra_job
 from dioptra.sdk.utilities.logging import forward_job_logs_to_api
 
@@ -1406,6 +1409,58 @@ def test_metrics_special_float_values(
     # Regular float should remain a float
     assert math.isclose(metrics["regular_float"], 3.14159, abs_tol=1e-6)  # type: ignore
     assert isinstance(metrics["regular_float"], float)
+
+
+@pytest.mark.parametrize("special_value", ["nan", "inf", "-inf"])
+def test_metrics_update_to_special_float_value(
+    db_session: DBSession,
+    dioptra_client: DioptraClient[DioptraResponseProtocol],
+    auth_account: dict[str, Any],
+    registered_jobs: dict[str, Any],
+    special_value: str,
+) -> None:
+    """Test that updating a metric stores special float values the way creating one does.
+
+    The numeric column holds 0.0 and the special_value column holds the string.
+    """
+    job_id = registered_jobs["job1"]["id"]
+
+    for metric_value in (1.25, float(special_value)):
+        response = dioptra_client.jobs.append_metric_by_id(
+            job_id=job_id,
+            metric_name="loss",
+            metric_value=metric_value,
+            metric_step=0,
+        )
+        assert response.status_code == HTTPStatus.OK
+
+    metric = db_session.scalars(
+        select(models.JobMetric).where(models.JobMetric.name == "loss")
+    ).one()
+    assert metric.value == 0.0
+    assert metric.special_value == special_value
+
+    response = dioptra_client.jobs.get_metrics_by_id(job_id=job_id)
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == [{"name": "loss", "value": special_value}]
+
+    # 0.0 is also the placeholder for special values, so check that a real 0.0
+    # clears the marker.
+    response = dioptra_client.jobs.append_metric_by_id(
+        job_id=job_id,
+        metric_name="loss",
+        metric_value=0.0,
+        metric_step=0,
+    )
+    assert response.status_code == HTTPStatus.OK
+
+    db_session.refresh(metric)
+    assert metric.value == 0.0
+    assert metric.special_value is None
+
+    response = dioptra_client.jobs.get_metrics_by_id(job_id=job_id)
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == [{"name": "loss", "value": 0.0}]
 
 
 def test_metrics_step_and_timestamp(
